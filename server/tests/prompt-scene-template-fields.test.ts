@@ -70,8 +70,14 @@ describe("deterministic scene field coverage", () => {
   });
 
   test.each([
-    { variantIndex: -1 }, { variantIndex: 6 }, { variantIndex: 3 }, { count: 1 }, { count: "3" },
-    { branch_index: 2 }, { paletteStyle: "新业务配色要求" }, { paletteStyle: { toString: null } }, { series: { design: "不能丢失" } },
+    { variantIndex: -1 }, { variantIndex: 6 }, { variantIndex: 3 }, { count: 1 }, { branch_index: 2 },
+    { palette: [{ name: "首色", hex: "#112233" }] }, { positions: ["首个位置"] },
+  ])("invalid series branch is rejected before template or optimizer selection: %j", changed => {
+    expect(() => compile("series-recipe", { ...seriesFields(), ...changed }, "只修改颜色")).toThrow(/系列分支/);
+  });
+
+  test.each([
+    { count: "3" }, { paletteStyle: "新业务配色要求" }, { paletteStyle: { toString: null } }, { series: { design: "不能丢失" } },
     { positions: "左胸 12 cm" }, { hasMotif: true },
   ])("unrecognized or mismatched series metadata is not silently discarded: %j", changed => {
     expect(compile("series-recipe", { ...seriesFields(), ...changed }, "只修改颜色", 2)).toBeUndefined();

@@ -23,6 +23,7 @@ test("命令搜索、节点键盘编辑与微移、历史提示和刷新显示�
     await search.press("Enter");
     await expect(page.getByRole("dialog", { name: "命令与搜索" })).toBeHidden();
     await expect.poll(() => api.document(id)?.nodes.length).toBe(1);
+    await expect.poll(() => page.workers().some(worker => worker.url().includes("canvas-storage-serializer.worker"))).toBe(true);
     const nodeId = api.document(id)!.nodes[0].id;
     const node = page.locator(`[data-node-id="${nodeId}"]`);
     await node.focus();
