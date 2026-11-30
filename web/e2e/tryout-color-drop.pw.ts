@@ -61,7 +61,7 @@ for(const mode of ["acknowledged color","lost submission response","preset mater
     await expect(page.getByRole("dialog",{name:/圈选换料部位/})).toHaveCount(0);
     await expect.poll(()=>calls.length).toBe(1);
     if(inspect){
-        expect(observations).toBeGreaterThan(0);await expect(page.getByRole("button",{name:"修改产品标签"})).toHaveCount(0);
+        await expect.poll(()=>observations).toBeGreaterThan(0);await expect(page.getByRole("button",{name:"修改产品标签"})).toHaveCount(0);
         visible=true;
         const chip=page.getByRole("button",{name:"修改产品标签"});
         await chip.click();await page.getByRole("textbox",{name:"品类",exact:true}).fill("翻边冷帽");await page.getByRole("textbox",{name:"部位 1",exact:true}).fill("帽身");
