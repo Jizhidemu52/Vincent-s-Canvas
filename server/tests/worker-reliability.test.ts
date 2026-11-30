@@ -1,3 +1,4 @@
+import { recordSyncResult, readSyncResult } from "../src/sync-result-receipt";
 import { RecraftOutputInvalid } from "../src/recraft-image";
 import { recraftProviderId } from "../../shared/recraft-tools";
 import { classifyResultFailure, pauseOwnedTask } from "../src/task-repair";
@@ -174,9 +175,9 @@ test.each(["image", "audio", "workflow"])("%s POST waits for the durable submiss
         : Response.json({ data: [{ url: "https://result.invalid/image.png" }], outputs: ["https://result.invalid/image.png"] });
     };
     const worker = productionFunctions(["executeProvider", "executeOpenAiAudio", "executeWorkflow", "claimProviderSubmission", "assertProviderSubmissionResponse"], {
-      assertWorkflowTaskContext, workflowTaskContext, imageAgentProviderPrompt,
-      db: { query: async () => { events.push("claim"); return { rows: owned ? [{ id: "task" }] : [] }; } },
-      config: { PROVIDER_ENCRYPTION_KEY: "test-only" }, decryptSecret: () => '{"apiKey":"test-only"}',
+      recordSyncResult, readSyncResult, assertWorkflowTaskContext, workflowTaskContext, imageAgentProviderPrompt,
+      db: { query: async (sql: string) => { events.push(sql.includes("SET upstream_result_document") ? "receipt" : "claim"); return { rows: owned ? [{ id: "task" }] : [] }; } },
+      config: { PROVIDER_ENCRYPTION_KEY: Buffer.alloc(32,1).toString("base64") }, decryptSecret: () => '{"apiKey":"test-only"}',
       assertImageEditMaskSupport: () => {}, openAiImageParameters: () => ({}), VideoSubmissionClaimLost,
       ProviderSubmissionRejected, isDefinitiveSubmissionRejection,
       fetchProviderSubmission: request, fetch: request, fetchProviderResult: async () => ({ bytes: new Uint8Array([1]), mimeType: "image/png" }),
@@ -190,7 +191,7 @@ test.each(["image", "audio", "workflow"])("%s POST waits for the durable submiss
       ...(kind === "workflow" ? { workflow_config_id: "workflow", submit_path: "/workflow", output_path: "outputs" } : {}),
     };
     const result = worker.executeProvider(task, { measure: async (_label: string, action: () => unknown) => action() });
-    if (owned) { await result; expect(events).toEqual(["claim", "POST"]); }
+    if (owned) { await result; expect(events).toEqual(["claim", "POST", "receipt"]); }
     else { await expect(result).rejects.toBeInstanceOf(VideoSubmissionClaimLost); expect(events).toEqual(["claim"]); }
   }
 });

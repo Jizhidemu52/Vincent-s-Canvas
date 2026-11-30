@@ -65,6 +65,8 @@ import { storeSeedream55TaskResults } from "./seedream55-worker-storage";
 import { settleLayerStudioReservation } from "./layer-studio-billing";
 import { readApiMartVideoReceipt, saveApiMartVideoReceipt, type ApiMartVideoReceipt } from "./video-provider-receipt";
 
+import { readSyncResult, recordSyncResult, type SyncResultReceipt } from "./sync-result-receipt";
+
 type WorkRow = {
   original_size_source_id?: string | null;
   paused_kind: PausedKind | null;
@@ -79,7 +81,7 @@ type WorkRow = {
   model_config_id: string | null;
   tool_key: string | null;
   result_document: LayerStudioResultDocument | null;
-  upstream_result_document: Seedream55Manifest | ApiMartVideoReceipt | TryoutResultReceipt | { kind: "recraft-image"; version: 1; sealed: string } | null;
+  upstream_result_document: SyncResultReceipt | Seedream55Manifest | ApiMartVideoReceipt | TryoutResultReceipt | { kind: "recraft-image"; version: 1; sealed: string } | null;
   prompt: string;
   parameters: Record<string, unknown>;
   source_urls: string[];
@@ -155,7 +157,8 @@ async function runTask(taskId: string) {
   // changes the model configuration after the paid request completed. A foreign
   // image manifest cannot establish completion for a video/audio task.
   const recraftReceipt = task.upstream_result_document && "kind" in task.upstream_result_document && task.upstream_result_document.kind === "recraft-image";
-  const isSeedream55 = !recraftReceipt && !task.request_id?.startsWith("tryout:") && ["image_generation", "inpaint", "upscale", "batch_image", "seamless_stitch"].includes(task.operation_type)
+  const syncReceipt = task.upstream_result_document && "kind" in task.upstream_result_document && task.upstream_result_document.kind === "sync-result";
+  const isSeedream55 = !syncReceipt && !recraftReceipt && !task.request_id?.startsWith("tryout:") && ["image_generation", "inpaint", "upscale", "batch_image", "seamless_stitch"].includes(task.operation_type)
     && (task.tool_key === "layer-studio"
     || (task.model_id === "seedream-5-5" && task.protocol === "apimart" && !task.workflow_config_id)
     || (task.upstream_result_document?.version === 1 && !("kind" in task.upstream_result_document)
@@ -181,18 +184,18 @@ async function runTask(taskId: string) {
   let providerResults: ProviderResult[] = [];
   try {
     if (recraftReceipt && task.provider_id !== recraftProviderId) throw new RecraftOutputInvalid("Recraft 原结果与当前服务配置不匹配");
-    if (task.repair_attempts > 0 && !task.upstream_task_id) throw new TaskExecutionLost("原任务缺少上游身份，不能重新提交");
+    if (task.repair_attempts > 0 && !task.upstream_task_id && !syncReceipt) throw new TaskExecutionLost("原任务缺少上游身份，不能重新提交");
     const attempted = await db.query<{ attempts: number }>(
       `UPDATE tasks SET attempts=attempts+CASE WHEN upstream_task_id IS NULL AND upstream_submission_started_at IS NULL THEN 1 ELSE 0 END
        WHERE id=$1 AND execution_token=$2 AND status='processing' RETURNING attempts`, [taskId, executionToken],
     );
     if (!attempted.rows[0]) throw new TaskExecutionLost("任务执行权已改变");
     task.attempts = attempted.rows[0].attempts;
-    if (config.TASK_MOCK_MODE === "true" && (task.operation_type === "video_generation" || task.operation_type === "audio_generation"))
+    if (config.TASK_MOCK_MODE === "true" && !syncReceipt && (task.operation_type === "video_generation" || task.operation_type === "audio_generation"))
       throw new Error("模拟模式不提供真实视频或音频，请配置真实服务后生成");
     heartbeat.assertOwned();
     providerResults = isSeedream55 && task.upstream_result_document ? [] :
-      config.TASK_MOCK_MODE === "true"
+      config.TASK_MOCK_MODE === "true" && !syncReceipt
         ? [{ bytes: Buffer.from(mockSvg(task.id)), mimeType: "image/svg+xml" }]
         : await timing.measure("provider_execution", () => executeProvider(task, timing));
     providerProducedResult = true;
@@ -219,7 +222,7 @@ async function runTask(taskId: string) {
         if (isSeedream55) await settleLayerStudioReservation(db, task.request_id, task.result_document!.items.map(item => ({ width: item.width!, height: item.height! })), client);
         else await settleReservation(db, task.request_id, "capture", undefined, client, resultUrls.length);
         await client.query(
-          "UPDATE tasks SET status='success',paused_kind=NULL,next_repair_at=NULL,repair_error_code=NULL,failure_reason=NULL,result_urls=$1,lease_expires_at=NULL,completed_at=now(),updated_at=now() WHERE id=$2",
+          "UPDATE tasks SET status='success',paused_kind=NULL,next_repair_at=NULL,repair_error_code=NULL,failure_reason=NULL,upstream_result_document=CASE WHEN upstream_result_document->>'kind'='sync-result' THEN NULL ELSE upstream_result_document END,result_urls=$1,lease_expires_at=NULL,completed_at=now(),updated_at=now() WHERE id=$2",
           [JSON.stringify(resultUrls), task.id],
         );
         await client.query(
@@ -255,7 +258,7 @@ async function runTask(taskId: string) {
       : task.parameters.imageAgentProfile && !(error instanceof PromptOptimizationError) && !(error instanceof AssetObjectError) && !(error instanceof ImageResultPersistenceError)
       ? "图片助手任务未完成，请查询任务状态；服务端已隐藏上游内部详情。"
       : error instanceof Error ? error.message.slice(0, 2_000) : "任务执行失败";
-    if (providerProducedResult || error instanceof RecraftOutputInvalid || task.paused_kind === "result_repair" || (error instanceof Error && "code" in error && error.code === "RESULT_DOWNLOAD_FAILED")) {
+    if (providerProducedResult || (task.upstream_result_document && "kind" in task.upstream_result_document && task.upstream_result_document.kind === "sync-result") || error instanceof RecraftOutputInvalid || task.paused_kind === "result_repair" || (error instanceof Error && "code" in error && error.code === "RESULT_DOWNLOAD_FAILED")) {
       const decision = layerOutputLimitFailure || error instanceof RecraftOutputInvalid ? { kind: "needs_review" as const, code: "RESULT_OUTPUT_INVALID" } : classifyResultFailure(error, isSeedream55);
       if (decision.code === "STORAGE_ENOSPC") console.error(JSON.stringify({ event: "worker.result_storage_full", taskId: task.id }));
       await pauseOwnedTask(db, task, decision,
@@ -358,6 +361,12 @@ import { OPENAI_IMAGE_TIMEOUT_MS } from "./opentoken-image";
 import { validateConversationTaskBinding, validateConversationTaskSources } from "./image-conversation-task";
 
 async function executeProvider(task: WorkRow, timing: GenerationTiming) {
+  const receipt = task.upstream_result_document;
+  if (receipt && "kind" in receipt && receipt.kind === "sync-result") {
+    const result = readSyncResult(task, receipt, config.PROVIDER_ENCRYPTION_KEY!);
+    if ("outputs" in result) return Promise.all(result.outputs.map(url => fetchProviderResult(url, timing)));
+    return [{ bytes: Buffer.from(result.base64, "base64"), mimeType: result.mimeType }];
+  }
   if (task.provider_id === recraftProviderId) {
     const action = task.parameters.quickImageAction;
     if (!isRecraftAction(action) || task.model_config_id !== recraftTools[action].id || task.model_id !== recraftTools[action].endpoint || task.source_urls.length !== 1 || task.workflow_config_id || task.protocol !== "custom") throw new Error("Recraft 工具配置与任务不匹配");
@@ -513,6 +522,7 @@ async function executeProvider(task: WorkRow, timing: GenerationTiming) {
       .filter(Boolean) ??
     (body.url ? [body.url] : []);
   if (!urls.length) throw new Error("Provider 未返回图片结果");
+  await recordSyncResult(db, task, { outputs: urls }, config.PROVIDER_ENCRYPTION_KEY!);
   return Promise.all(urls.map(url => fetchProviderResult(url, timing)));
 }
 
@@ -681,13 +691,10 @@ async function executeOpenAiAudio(
     },
   );
   await assertProviderSubmissionResponse(response, "音频 Provider");
-  return [
-    {
-      bytes: Buffer.from(await response.arrayBuffer()),
-      mimeType:
-        response.headers.get("content-type")?.split(";")[0] || request.mimeType,
-    },
-  ];
+  const bytes = Buffer.from(await response.arrayBuffer());
+  const mimeType = response.headers.get("content-type")?.split(";")[0] || request.mimeType;
+  await recordSyncResult(db, task, { base64: bytes.toString("base64"), mimeType }, config.PROVIDER_ENCRYPTION_KEY!);
+  return [{ bytes, mimeType }];
 }
 
 async function executeApiMartVideo(task: WorkRow, credentials: Record<string, string>) {
@@ -835,7 +842,10 @@ async function executeWorkflow(
   await assertProviderSubmissionResponse(submit, "工作流");
   const payload = (await submit.json()) as unknown;
   const outputs = normalizeWorkflowOutputs(readPath(payload, task.output_path!));
-  if (outputs.length) return Promise.all(outputs.map(url => fetchProviderResult(url)));
+  if (outputs.length) {
+    await recordSyncResult(db, task, { outputs }, config.PROVIDER_ENCRYPTION_KEY!);
+    return Promise.all(outputs.map(url => fetchProviderResult(url)));
+  }
   const externalId = task.external_task_path
     ? readPath(payload, task.external_task_path)
     : null;

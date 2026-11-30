@@ -1,3 +1,4 @@
+import { recordSyncResult } from "../src/sync-result-receipt";
 import { expect, test } from "bun:test";
 import ts from "typescript";
 import { assertWorkflowTaskContext, workflowTaskContext, WorkflowTaskPending } from "../src/workflow-task-context";
@@ -22,7 +23,7 @@ function task(overrides: Record<string, unknown> = {}): any {
 
 function harness(response: (url: string, init?: RequestInit) => Promise<Response>, options: { persist?: boolean } = {}) {
   const calls: string[] = [], statements: Array<{ sql: string; values: unknown[] }> = [];
-  const deps = { assertWorkflowTaskContext, workflowTaskContext, WorkflowTaskPending, TaskExecutionLost, VideoSubmissionClaimLost,
+  const deps = { recordSyncResult, config: { PROVIDER_ENCRYPTION_KEY: Buffer.alloc(32,1).toString("base64") }, assertWorkflowTaskContext, workflowTaskContext, WorkflowTaskPending, TaskExecutionLost, VideoSubmissionClaimLost,
     normalizeWorkflowOutputs, parsePromptVariables, readPath, renderTemplate,
     loadSourceAssets: async () => { calls.push("sources"); return []; },
     fetch: async (url: string, init?: RequestInit) => { calls.push(init?.method ?? "GET"); return response(url, init); },
@@ -85,7 +86,7 @@ test.each(["FAILED", "DONE"])("terminal workflow state %s without outputs retain
 test("synchronous workflows still return their direct output without touching polling state", async () => {
   const h = harness(async () => Response.json({ outputs: ["https://result.invalid/image.png"] }));
   expect(await h.execute(task({ status_path: null, external_task_path: null }), {})).toEqual([{ url: "https://result.invalid/image.png" }]);
-  expect(h.calls).toEqual(["sources", "claim", "POST", "result"]);
+  expect(h.calls).toEqual(["sources", "claim", "POST", "persist", "result"]);
 });
 
 test("an accepted workflow whose original ID cannot be recorded never silently starts polling or another POST", async () => {

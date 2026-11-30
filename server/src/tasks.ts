@@ -97,11 +97,11 @@ export function queueScore(priority: TaskPriority, timestamp = Date.now()) {
 export async function restoreWaitingTasksToQueue(db: Database, cache: Cache) {
   await db.query(
     `UPDATE tasks
-        SET status=CASE WHEN upstream_task_id IS NOT NULL THEN 'processing'
+        SET status=CASE WHEN upstream_result_document->>'kind'='sync-result' THEN 'waiting' WHEN upstream_task_id IS NOT NULL THEN 'processing'
               WHEN upstream_submission_started_at IS NULL AND (operation_type='video_generation' OR attempts=0) THEN 'waiting' ELSE 'paused' END,
-            failure_reason=CASE WHEN upstream_task_id IS NOT NULL OR (upstream_submission_started_at IS NULL AND (operation_type='video_generation' OR attempts=0)) THEN failure_reason
+            failure_reason=CASE WHEN upstream_result_document->>'kind'='sync-result' OR upstream_task_id IS NOT NULL OR (upstream_submission_started_at IS NULL AND (operation_type='video_generation' OR attempts=0)) THEN failure_reason
               ELSE '执行中断，原上游提交状态待核实；已暂停，不能直接恢复或自动重新生成' END,
-            paused_kind=CASE WHEN upstream_task_id IS NULL AND upstream_submission_started_at IS NOT NULL THEN 'submission_unknown'
+            paused_kind=CASE WHEN upstream_result_document->>'kind'='sync-result' THEN 'result_repair' WHEN upstream_task_id IS NULL AND upstream_submission_started_at IS NOT NULL THEN 'submission_unknown'
               WHEN upstream_task_id IS NULL AND attempts>0 AND operation_type<>'video_generation' THEN 'needs_review' ELSE paused_kind END,
             execution_token=NULL,lease_expires_at=NULL,updated_at=now()
       WHERE status='processing' AND (execution_token IS NOT NULL OR upstream_task_id IS NULL)

@@ -26,10 +26,11 @@ export function classifyResultFailure(error: unknown, partialLayers = false): Pa
 }
 
 export async function pauseOwnedTask(db: Database, task: { id: string; execution_token: string }, decision: PauseDecision, reason: string, maxAttempts = 3) {
+  const eligible = "(nullif(btrim(upstream_task_id),'') IS NOT NULL OR ($4='result_repair' AND COALESCE(upstream_result_document->>'kind'='sync-result',false)))";
   return db.query(`UPDATE tasks SET status='paused', failure_reason=$3, repair_error_code=$5,
     paused_kind=CASE WHEN $4::text IN ('result_repair','awaiting_query') AND
-      (nullif(btrim(upstream_task_id),'') IS NULL OR repair_attempts >= $6) THEN 'needs_review' ELSE $4 END,
-    next_repair_at=CASE WHEN $4 IN ('result_repair','awaiting_query') AND nullif(btrim(upstream_task_id),'') IS NOT NULL AND repair_attempts < $6
+      (NOT ${eligible} OR repair_attempts >= $6) THEN 'needs_review' ELSE $4 END,
+    next_repair_at=CASE WHEN $4 IN ('result_repair','awaiting_query') AND ${eligible} AND repair_attempts < $6
       THEN now()+make_interval(secs => CASE repair_attempts WHEN 0 THEN 60 WHEN 1 THEN 300 ELSE 900 END) END,
     lease_expires_at=NULL,updated_at=now()
     WHERE id=$1 AND execution_token=$2 AND status='processing'
@@ -41,7 +42,7 @@ export async function requeueRepairs(db: Database, cache: Pick<Cache, "eval">, o
   const { rows } = await db.query<{ id: string; priority: TaskPriority; queued_at: string; available_at: string }>(
     `WITH due AS (
       SELECT id FROM tasks WHERE status='paused' AND paused_kind IN ('result_repair','awaiting_query')
-        AND nullif(btrim(upstream_task_id),'') IS NOT NULL AND (lease_expires_at IS NULL OR lease_expires_at<=now())
+        AND (nullif(btrim(upstream_task_id),'') IS NOT NULL OR (paused_kind='result_repair' AND upstream_result_document->>'kind'='sync-result')) AND (lease_expires_at IS NULL OR lease_expires_at<=now())
         AND execution_token IS NULL AND repair_attempts < $1
         AND (($2::uuid IS NULL AND next_repair_at<=now()) OR (id=$2 AND user_id=$3::uuid))
       ORDER BY next_repair_at,id LIMIT 20 FOR UPDATE SKIP LOCKED

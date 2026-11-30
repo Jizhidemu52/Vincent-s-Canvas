@@ -24,6 +24,25 @@ import { readApiMartVideoReceipt, saveApiMartVideoReceipt } from "../../src/vide
 const integration = process.env.PGLITE_RUNTIME_PATH && process.env.QUEUE_TEST_REDIS_URL ? test : test.skip;
 const redisTest = process.env.QUEUE_TEST_REDIS_URL ? test : test.skip;
 
+test("heartbeat survives a transient database error and stops only on a definite ownership mismatch", async () => {
+  let calls = 0;
+  const db = { query: async () => {
+    calls++;
+    if (calls === 1) throw new Error("connection reset");
+    return { rows: calls < 4 ? [{ expires_ms: Date.now() + 1000 }] : [] };
+  } } as unknown as Parameters<typeof startTaskLeaseHeartbeat>[0];
+  let renewed!: () => void;
+  const completed = new Promise<void>(resolve => { renewed = resolve; });
+  const cache = { eval: async () => { renewed(); return 1; } } as unknown as Parameters<typeof startTaskLeaseHeartbeat>[1];
+  const heartbeat = startTaskLeaseHeartbeat(db, cache, { taskId: "heartbeat-test", executionToken: "owned", slotToken: "slot", modelConfigId: null }, 0.06);
+  try {
+    await completed;
+    heartbeat.assertOwned();
+    while (calls < 4) await Bun.sleep(10);
+    expect(() => heartbeat.assertOwned()).toThrow(TaskExecutionLost);
+  } finally { await heartbeat.stop(); }
+});
+
 redisTest("delayed tasks cannot pop before due time; ready priority and atomic promotion are retained", async () => {
   const fixture = await createIsolatedQueueCache();
   try {

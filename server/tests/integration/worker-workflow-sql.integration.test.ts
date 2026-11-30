@@ -1,3 +1,4 @@
+import { recordSyncResult, readSyncResult } from "../../src/sync-result-receipt";
 import { RecraftOutputInvalid } from "../../src/recraft-image";
 import { recraftProviderId } from "../../../shared/recraft-tools";
 import { classifyResultFailure, pauseOwnedTask, requeueRepairs } from "../../src/task-repair";
@@ -23,7 +24,7 @@ import { createIsolatedQueueCache } from "../helpers/isolated-queue-cache";
 
 const integration = process.env.PGLITE_RUNTIME_PATH && process.env.QUEUE_TEST_REDIS_URL ? test : test.skip;
 
-async function fixture(providerFetch: (url: string, init?: RequestInit) => Promise<Response>) {
+async function fixture(providerFetch: (url: string, init?: RequestInit) => Promise<Response>, failOnce?: "download" | "storage") {
   const sql = await createIsolatedPostgres();
   const redis = await createIsolatedQueueCache();
   try {
@@ -41,7 +42,7 @@ async function fixture(providerFetch: (url: string, init?: RequestInit) => Promi
     return node.getText(source);
   }).join("\n"), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
   let sourceLoads = 0, stored = 0;
-  const dependencies = { RecraftOutputInvalid, recraftProviderId, db: sql.db, cache: redis.cache, randomUUID, TASK_LEASE_SECONDS, config: { TASK_MOCK_MODE: "false", PROVIDER_ENCRYPTION_KEY: "fixture" },
+  const dependencies = { recordSyncResult, readSyncResult, RecraftOutputInvalid, recraftProviderId, db: sql.db, cache: redis.cache, randomUUID, TASK_LEASE_SECONDS, config: { TASK_MOCK_MODE: "false", RESULT_REPAIR_MAX_ATTEMPTS: 3, PROVIDER_ENCRYPTION_KEY: Buffer.alloc(32,3).toString("base64") },
     acquireModelLease, releaseModelLease, startTaskLeaseHeartbeat, TaskExecutionLost, withTransaction, settleReservation,
     scheduleQueuedTask, queueScore, canAutomaticallyRetryTask, recalculateBatch, VideoTaskPending, ApiMartImageTaskPending, WorkflowTaskPending,
     VideoSubmissionClaimLost, VideoProviderFailure, ApiMartImageProviderFailure, ProviderSubmissionRejected, isDefinitiveSubmissionRejection, submissionWasNotSent,
@@ -51,9 +52,12 @@ async function fixture(providerFetch: (url: string, init?: RequestInit) => Promi
     assertImageEditMaskSupport: () => {}, assertWorkflowTaskContext, workflowTaskContext,
     normalizeWorkflowOutputs, parsePromptVariables, readPath, renderTemplate,
     loadSourceAssets: async () => { sourceLoads++; return []; },
-    fetch: providerFetch, fetchProviderResult: async () => ({ bytes: new Uint8Array([1]), mimeType: "image/png" }),
+    fetch: providerFetch, fetchProviderResult: async () => {
+      if (failOnce === "download") { failOnce = undefined; throw Object.assign(new Error("download"), { code: "RESULT_DOWNLOAD_FAILED" }); }
+      return { bytes: new Uint8Array([1]), mimeType: "image/png" };
+    },
     joinUrl: (base: string, path: string) => base + path,
-    storeResults: async (task: { id: string }) => { stored++; return [`/api/assets/${task.id}/content`]; },
+    storeResults: async (task: { id: string }) => { if (failOnce === "storage") { failOnce = undefined; throw new Error("S3 unavailable"); } stored++; return [`/api/assets/${task.id}/content`]; },
   };
   const worker = new Function("classifyResultFailure", "pauseOwnedTask", ...Object.keys(dependencies), `${code};return {runTask}`)(classifyResultFailure, pauseOwnedTask, ...Object.values(dependencies)) as { runTask(id: string): Promise<void> };
   const task = async () => {
@@ -204,5 +208,29 @@ integration(`workflow ${mode} preserves the existing settlement policy without r
     expect(row.model_slot_token).toBeNull();
     expect(calls).toEqual(mode === "submission-rejected" ? ["POST"] : ["POST", "GET"]);
     expect(row.attempts).toBe(1);
+  } finally { await h.close(); }
+}, 30_000);
+
+for (const fault of ["download", "storage"] as const)
+integration(`synchronous workflow ${fault} failure resumes only its encrypted result and settles once`, async () => {
+  let posts = 0;
+  const h = await fixture(async () => { posts++; return Response.json({ outputs: ["https://example.invalid/result?signature=private"] }); }, fault);
+  try {
+    const id = await h.task();
+    await h.worker.runTask(id);
+    const paused = await h.row(id);
+    expect(paused).toMatchObject({ status: "paused", paused_kind: "result_repair", upstream_task_id: null, attempts: 1 });
+    expect(paused.upstream_result_document.kind).toBe("sync-result");
+    expect(JSON.stringify(paused)).not.toContain("signature=private");
+    expect((await h.reservation(id)).status).toBe("held");
+    expect(await requeueRepairs(h.db, h.redis.cache, { taskId: id, ownerId: paused.user_id, maxAttempts: 3 })).toBe(1);
+    await h.db.query("UPDATE tasks SET status='processing',execution_token=gen_random_uuid(),lease_expires_at=now()-interval '1 second' WHERE id=$1", [id]);
+    await h.redis.clear();
+    await h.ready();
+    await h.drain();
+    expect(await h.row(id)).toMatchObject({ status: "success", upstream_result_document: null, upstream_task_id: null, attempts: 1, repair_attempts: 1 });
+    expect(posts).toBe(1);
+    expect((await h.reservation(id)).status).toBe("captured");
+    expect(h.counts()).toEqual({ sourceLoads: 1, stored: 1 });
   } finally { await h.close(); }
 }, 30_000);

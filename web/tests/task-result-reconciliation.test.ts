@@ -23,6 +23,7 @@ test.each([
     [undefined, "observe"], [{ status: "processing" }, "observe"],
     [{ status: "paused", upstreamTaskId: " original " }, "resume"],
     [{ status: "paused", upstreamTaskId: null }, "investigate"],
+    [{ status: "paused", pausedKind: "result_repair", upstreamTaskId: null }, "resume"],
     [{ status: "paused", upstreamTaskId: "  " }, "investigate"],
     [{ status: "paused", upstreamTaskId: "original", errorCode: "IMAGE_RESULT_PROCESSING_FAILED" }, "terminal"],
     [{ status: "paused", upstreamTaskId: "original", lastFailure: { phase: "postprocess" } }, "terminal"],

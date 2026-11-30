@@ -7,7 +7,7 @@ export type TaskRecoveryKind = "observe" | "resume" | "investigate" | "terminal"
 export function classifyTaskRecovery(task?: { status: string; pausedKind?: string | null; upstreamTaskId?: string | null; errorCode?: string | null; lastFailure?: { phase?: string; code?: string } | null; failureReason?: string | null }): TaskRecoveryKind {
     if (task?.status === "paused" && task.pausedKind) {
         if (task.pausedKind === "needs_review") return "terminal";
-        return task.upstreamTaskId && ["result_repair", "awaiting_query"].includes(task.pausedKind) ? "resume" : "investigate";
+        return task.pausedKind === "result_repair" || (task.upstreamTaskId && task.pausedKind === "awaiting_query") ? "resume" : "investigate";
     }
     if (task?.status === "paused" && isImageResultProcessingFailure(task)) return "terminal";
     if (task?.status === "paused") return task.upstreamTaskId?.trim() ? "resume" : "investigate";

@@ -33,7 +33,7 @@ const demoCode = await declaration("../src/demo-server.ts", "runOpenTokenImageTa
 
 function harness(extra: Record<string, unknown> = {}) {
   const submissions: RequestInit[] = [];
-  const dependencies = { recraftProviderId,
+  const dependencies = { recraftProviderId, db: {}, recordSyncResult: async () => {},
     config: { PROVIDER_ENCRYPTION_KEY: "unit-test" },
     decryptSecret: () => '{"apiKey":"unit-test"}',
     openAiImageParameters,

@@ -14,6 +14,7 @@ const code = ts.transpileModule(source.statements.filter(node => ts.isFunctionDe
 function harness() {
   const posts: Record<string, unknown>[] = [];
   const deps = {
+    db: {}, config: {}, recordSyncResult: async () => {},
     assertWorkflowTaskContext, workflowTaskContext,
     loadSourceAssets: async () => [{ bytes: new Uint8Array([1]), mimeType: "image/png" }, { bytes: new Uint8Array([2]), mimeType: "image/png" }],
     renderTemplate, parsePromptVariables, readPath, normalizeWorkflowOutputs,

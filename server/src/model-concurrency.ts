@@ -96,10 +96,10 @@ export async function releaseModelLease(db: Database, cache: Cache, lease: TaskL
 export function startTaskLeaseHeartbeat(db: Database, cache: Cache, lease: TaskLease, seconds: number) {
   let stopped = false, inFlight: Promise<void> | null = null, lost: Error | null = null;
   const timer = setInterval(() => {
-    if (stopped || inFlight) return;
+    if (stopped || lost || inFlight) return;
     inFlight = renewTaskLease(db, cache, lease, seconds).catch(error => {
-      lost = error instanceof Error ? error : new Error("任务续租失败");
-      console.error(`Unable to renew task lease ${lease.taskId}`, error);
+      if (error instanceof TaskExecutionLost) lost = error;
+      console.error(JSON.stringify({event: lost ? "worker.lease_lost" : "worker.lease_renewal_failed", taskId: lease.taskId}));
     }).finally(() => { inFlight = null; });
   }, Math.floor(Math.min(seconds, MODEL_LEASE_SECONDS) * 1000 / 3));
   return {
