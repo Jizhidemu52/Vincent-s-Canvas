@@ -132,6 +132,13 @@ export function useCanvasProjectHydration({ projectId, projectLoaded, setProject
             navigate("/canvas", { replace: true });
             return;
         }
+        try {
+            const { restoreTryoutBatch } = await import("@/lib/tryout/batch-journal");
+            project = await restoreTryoutBatch(project, waitForWriteAccess, () => lifecycle.isCurrent(restoreToken));
+        } catch {
+            if (lifecycle.isCurrent(restoreToken)) message.warning(uiText("试款恢复记录暂未同步，请保留此画布"));
+        }
+        if (!lifecycle.isCurrent(restoreToken)) return;
 
         const restoredGroups = project.groups || [];
         const commitRestoredProject = async (restoredNodes: CanvasNodeData[], restoredSessions: CanvasAssistantSession[], restoredHistory = boundedCanvasHistory(project.history)) => {

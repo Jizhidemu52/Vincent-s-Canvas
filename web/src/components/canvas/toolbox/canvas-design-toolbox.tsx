@@ -37,7 +37,7 @@ export function CanvasDesignToolbox({node,count,selectedCount,onRun,onBoard,onCl
     const [pending,setPending]=useState<{id:string;patch:Partial<TryoutBoardOptions>}>();
     const t=useUiText();
     const discussion=tab==="discussion";
-    const shelf=useWorkbenchKit(),batch=useTryoutBatch(onColor,writable),selectedProduct=batch.products[0];
+    const shelf=useWorkbenchKit(),batch=useTryoutBatch(onColor,writable,nodesRef),selectedProduct=batch.products[0];
     const groupButton=(chips:TryoutChip[],label:string)=>chips[0]&&<TryoutSwatch selectedId={selectedProduct} color={chips[0]} groupLabel={label+" · "+Math.min(12,(batch.products.length||1)*chips.length)+" "+t("款")} onDrop={id=>batch.group(id,chips)} writable={writable} notice={setGroupNotice}/>;
     const saved=node?.metadata?.proposalBoard;
     const board=saved?.version===2 && pending && pending.id===node?.id ? {...saved,...pending.patch} : saved;

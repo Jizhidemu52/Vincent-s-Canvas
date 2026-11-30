@@ -3,7 +3,7 @@ import { promptCompilationRequestSchema, promptRecipeSettingsSchema, promptRecip
 import type { ModuleKey } from "../../shared/feature-catalog";
 import { PromptCompiler, type PromptActor } from "./prompt-compiler";
 import { PromptRecipeStore, promptHash, publicPromptCompilation, type PromptSql } from "./prompt-recipe-store";
-import { promptRuntimeModelFingerprint, promptSourceFromBytes } from "./prompt-runtime";
+import { promptRuntimeModelFingerprint, readPromptSourceBytes } from "./prompt-runtime";
 import { PromptOptimizationError } from "./prompt-safety";
 import { resolveDemoToolConfiguration } from "./demo-tool-configuration";
 import { CHAT_COMPLETION_PROTOCOLS, requestChatCompletion } from "./routes/chat";
@@ -41,13 +41,13 @@ export function createDemoPromptCompiler(store: PromptRecipeStore, config: Confi
         invoke: async (system, content) => validatePromptOptimizerResponse(await requestChatCompletion(upstream, { apiKey }, { input: [{ role: "system", content: system }, { role: "user", content }], tools: [], privateProfile: true, claude: { thinking: false, stream: false, maxTokens: 4096 }, gemini: { maxOutputTokens: 4096 } }), upstream.model_id),
       };
     },
-    readSource: async (actor, url) => {
+    readSource: async (actor, url, withPreview = true) => {
       const id = url.match(/^\/api\/assets\/([0-9a-f-]{36})\/content$/i)?.[1];
       if (!id) throw new PromptOptimizationError("PROMPT_REFERENCE_INVALID", "优化仅接受当前站点中有权访问的参考素材");
       const asset = config.asset(id);
       // Match Demo task admission: owning the asset is required; metadata access is not enough.
       if (!asset || asset.ownerUserId !== actor.id || asset.deletedAt || (asset.byteSize !== undefined && asset.byteSize > 50 * 1024 * 1024)) throw new PromptOptimizationError("PROMPT_REFERENCE_FORBIDDEN", "参考图不存在、超出大小限制或无权访问", 403);
-      return promptSourceFromBytes(asset.bytes, asset.mimeType);
+      return readPromptSourceBytes(asset.bytes, asset.mimeType, withPreview);
     },
   });
 }

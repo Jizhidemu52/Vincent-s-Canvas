@@ -36,7 +36,13 @@ describe("prompt compiler lifecycle", () => {
     const f=await fixture();
     f.runtime.resolveOptimizer=async()=>{throw Error("unexpected paid optimizer")};
     const data=request({toolKey:"creative-garment-colorway",sourceUrls:["asset:one"],promptInput:{scene:"garment-colorway",mode:"edit",preparation:"original",fields:{description:"只改帽体",keepDetails:"保留翻边",colors:["#173F72"]},userText:"只改帽体",referenceRoles:["产品图"],hasMask:false}});
+    const reads: boolean[] = [];
+    f.runtime.readSource = async (_actor, url, withPreview = true) => {
+      reads.push(withPreview);
+      return { bytes: Buffer.from(url), mimeType: "image/png" };
+    };
     const first=await f.compiler.compile(actor,data);
+    expect(reads).toEqual([false]);
     expect(first).toMatchObject({status:"success",optimized:false,actualCost:0,inputTokens:0,outputTokens:0});
     expect(first.prompt).toContain("只改帽体");expect(first.prompt).toContain("#173F72");expect(first.prompt).toContain("保留翻边");expect(first.prompt).not.toContain("图片1");
     expect((await f.compiler.compile(actor,data)).id).toBe(first.id);

@@ -29,7 +29,21 @@ test("Demo runtime checks reference ownership before materializing bytes and val
     const actual = await compiler.runtime.readSource(actor, `/api/assets/${id}/content`);
     expect(actual.mimeType).toBe("image/png"); expect(actual.previewDataUrl).toStartWith("data:image/webp;base64,");
     expect(reads).toBe(1);
+    const encoder = process.env.FFMPEG_PATH;
+    try {
+      process.env.FFMPEG_PATH = "missing-test-preview-encoder";
+      const original = await compiler.runtime.readSource(actor, `/api/assets/${id}/content`, false);
+      expect(original.bytes).toEqual(png);
+      expect(original.previewDataUrl).toBeUndefined();
+      asset.ownerUserId = "another-owner";
+      await expect(compiler.runtime.readSource(actor, `/api/assets/${id}/content`, false)).rejects.toMatchObject({ code: "PROMPT_REFERENCE_FORBIDDEN" });
+      asset.ownerUserId = actor.id;
+    } finally {
+      if (encoder === undefined) delete process.env.FFMPEG_PATH;
+      else process.env.FFMPEG_PATH = encoder;
+    }
     asset.mimeType = "image/jpeg";
+    await expect(compiler.runtime.readSource(actor, `/api/assets/${id}/content`, false)).rejects.toMatchObject({ code: "PROMPT_REFERENCE_INVALID" });
     await expect(compiler.runtime.readSource(actor, `/api/assets/${id}/content`)).rejects.toMatchObject({ code: "PROMPT_REFERENCE_INVALID" });
     await expect(compiler.runtime.resolveOptimizer(String(provider.models[0]!.id))).rejects.toMatchObject({ code: "PROMPT_MODEL_UNAVAILABLE" });
     expect((await compiler.runtime.resolveOptimizer(optimizerId)).id).toBe(optimizerId);

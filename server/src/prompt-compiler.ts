@@ -18,7 +18,7 @@ import { compileSceneTemplate } from "./prompt-scene-templates";
 import { assertMinimalPromptFidelity, minimalPromptPolicy, promptChainRevision, promptOutputMetrics } from "./prompt-minimal-policy";
 
 export type PromptActor = { id: string; role: string; departmentId?: string | null; groupId?: string | null; groupRole?: string | null };
-export type PromptSource = { bytes: Uint8Array; mimeType: string; previewDataUrl: string };
+export type PromptSource = { bytes: Uint8Array; mimeType: string; previewDataUrl?: string };
 export type PromptTargetModel = { id: string; modelId: string; protocol: string; fingerprint: string; workflowConfigId?: string | null };
 export type PromptOptimizer = { id: string; modelId: string; fingerprint: string; estimatedRmbCost: number | null;
   invoke: (system: string, content: Array<{ type: "input_text"; text: string } | { type: "input_image"; image_url: string }>, context: { userId: string; compilationId: string; signal?: AbortSignal }) => Promise<{ content: string; usage?: { inputTokens?: number; outputTokens?: number; actualCost?: number; currency?: string } }>;
@@ -26,7 +26,7 @@ export type PromptOptimizer = { id: string; modelId: string; fingerprint: string
 export type PromptCompilerRuntime = {
   resolveTarget(actor: PromptActor, request: PromptCompilationRequest, options?: { adminTest: boolean }): Promise<PromptTargetModel>;
   resolveOptimizer(id: string): Promise<PromptOptimizer>;
-  readSource(actor: PromptActor, url: string): Promise<PromptSource>;
+  readSource(actor: PromptActor, url: string, withPreview?: boolean): Promise<PromptSource>;
 };
 export type PromptCompileOptions = { versionId?: string; optimizerModelConfigId?: string; onAccepted?: (compilation: AdminPromptCompilation) => void };
 const designFieldsSchema = z.object({
@@ -54,6 +54,10 @@ export function normalizePromptFields(input: PromptInput) {
     delete fields.media_source_ids;
   }
   return fields;
+}
+function promptPreview(source: PromptSource) {
+  if (!source.previewDataUrl) throw new PromptOptimizationError("PROMPT_REFERENCE_INVALID", "参考图缺少预览，未提交优化。");
+  return source.previewDataUrl;
 }
 function sourceHash(source: PromptSource) { return createHash("sha256").update(source.bytes).digest("hex"); }
 const normalInput = (input: PromptInput) => { const { compilationId: _id, ...rest } = input; return rest; };
@@ -89,9 +93,21 @@ export class PromptCompiler {
       throw new PromptOptimizationError("PROMPT_MASK_INVALID", "优化选区与实际蒙版不一致，请重新绘制后提交");
     }
     const referenceLimit = isVideo ? 30 : promptImageReferenceLimit(target);
-    if (request.sourceUrls.length - Number(maskIndex !== undefined) > referenceLimit) throw new PromptOptimizationError("PROMPT_REFERENCE_LIMIT", `当前模型的提示词优化最多支持 ${referenceLimit} 张参考图（不含独立蒙版或标注层），未提交生成`);
+    const referenceCount = request.sourceUrls.length - Number(maskIndex !== undefined);
+    if (referenceCount > referenceLimit) throw new PromptOptimizationError("PROMPT_REFERENCE_LIMIT", `当前模型的提示词优化最多支持 ${referenceLimit} 张参考图（不含独立蒙版或标注层），未提交生成`);
+    const roles = request.promptInput.referenceRoles.length === request.sourceUrls.length && maskIndex !== undefined
+      ? request.promptInput.referenceRoles.filter((_, index) => index !== maskIndex) : request.promptInput.referenceRoles;
+    if (roles.length && roles.length !== referenceCount) throw new PromptOptimizationError("PROMPT_REFERENCE_INVALID", "参考图分工数量与实际图片不一致，未提交生成");
+    if (request.promptInput.scene !== "text-to-style" && !["free-optimize", "batch-optimize", "video-motion"].includes(request.promptInput.scene) && !referenceCount) {
+      throw new PromptOptimizationError("PROMPT_REFERENCE_REQUIRED", "此场景需要参考图，未提交生成");
+    }
+    const userText = request.promptInput.userText || (typeof fields.instruction === "string" ? fields.instruction : "");
+    const requiredText = specifiedPromptText(userText, fields);
+    const language = isVideo ? "zh" : request.promptInput.outputLanguage ?? active.version.outputLanguage;
+    const template = request.promptInput.preparation === "original" ? directCreativePrompt(request.promptInput,request.toolKey,fields,roles) : strategy === "template-first" && minimal
+      ? compileSceneTemplate(request.promptInput, fields, referenceCount, roles, language, requiredText) : undefined;
     const sources: PromptSource[] = [];
-    for (const url of request.sourceUrls) sources.push(await this.runtime.readSource(actor, url));
+    for (const url of request.sourceUrls) sources.push(await this.runtime.readSource(actor, url, !template));
     const mask = maskIndex === undefined ? undefined : sources[maskIndex];
     if (mask && mask.mimeType !== "image/png") throw new PromptOptimizationError("PROMPT_MASK_INVALID", "选区蒙版必须为 PNG 图片");
     if (mask) {
@@ -99,17 +115,6 @@ export class PromptCompiler {
       catch (error) { if (error instanceof ImageEditInputError) throw new PromptOptimizationError("PROMPT_MASK_INVALID", error.message); throw error; }
     }
     const references = sources.filter((_, index) => index !== maskIndex);
-    const roles = request.promptInput.referenceRoles.length === sources.length && maskIndex !== undefined
-      ? request.promptInput.referenceRoles.filter((_, index) => index !== maskIndex) : request.promptInput.referenceRoles;
-    if (roles.length && roles.length !== references.length) throw new PromptOptimizationError("PROMPT_REFERENCE_INVALID", "参考图分工数量与实际图片不一致，未提交生成");
-    if (request.promptInput.scene !== "text-to-style" && !["free-optimize", "batch-optimize", "video-motion"].includes(request.promptInput.scene) && !references.length) {
-      throw new PromptOptimizationError("PROMPT_REFERENCE_REQUIRED", "此场景需要参考图，未提交生成");
-    }
-    const userText = request.promptInput.userText || (typeof fields.instruction === "string" ? fields.instruction : "");
-    const requiredText = specifiedPromptText(userText, fields);
-    const language = isVideo ? "zh" : request.promptInput.outputLanguage ?? active.version.outputLanguage;
-    const template = request.promptInput.preparation === "original" ? directCreativePrompt(request.promptInput,request.toolKey,fields,roles) : strategy === "template-first" && minimal
-      ? compileSceneTemplate(request.promptInput, fields, references.length, roles, language, requiredText) : undefined;
     const method = template ? "template" : minimal ? "minimal" : "llm";
     const optimizerId = options.optimizerModelConfigId ?? prior?.modelConfigId ?? active.recipe.modelConfigId;
     if (!template && !optimizerId) throw new PromptOptimizationError("PROMPT_MODEL_NOT_CONFIGURED", "此请求需要理解或创作，但管理员尚未绑定改写模型，未提交生成", 503);
@@ -142,13 +147,6 @@ export class PromptCompiler {
     });
     if (!claim.execute) return checkedResult(options.onAccepted ? (await this.store.getCompilation(claim.id, actor.id))! : await this.waitForResult(claim.id, actor.id));
     const started = performance.now();
-    const payload = { recipe: active.recipe.key, target_model: target.modelId,
-      model_style: isVideo ? "video" : request.promptInput.scene === "reverse-prompt" ? "natural" : /midjourney/i.test(target.modelId) ? "tags" : request.promptInput.mode === "edit" ? "edit" : "natural",
-      output_language: language, mode: request.promptInput.mode, fields, user_text: userText,
-      images: references.map((_, index) => ({ index: index + 1, role: roles[index] || (index === 0 ? "主体参考图" : "辅助参考图") })), has_mask: Boolean(mask) };
-    const content: Array<{ type: "input_text"; text: string } | { type: "input_image"; image_url: string }> = [{ type: "input_text", text: JSON.stringify(payload) }];
-    references.forEach((source, index) => content.push({ type: "input_text", text: `Image ${index + 1}` }, { type: "input_image", image_url: source.previewDataUrl }));
-    if (mask) content.push({ type: "input_text", text: "编辑范围蒙版（不是编号参考图）" }, { type: "input_image", image_url: mask.previewDataUrl });
     let rawResponse: string | null = null;
     let usage: Awaited<ReturnType<PromptOptimizer["invoke"]>>["usage"];
     try {
@@ -163,6 +161,13 @@ export class PromptCompiler {
           inputTokens: 0, outputTokens: 0, actualCost: 0, estimatedCost: null, currency: "CNY", message: "服务端固定模板，未调用改写模型。" });
         return checkedResult((await this.store.getCompilation(claim.id, actor.id))!);
       }
+      const payload = { recipe: active.recipe.key, target_model: target.modelId,
+        model_style: isVideo ? "video" : request.promptInput.scene === "reverse-prompt" ? "natural" : /midjourney/i.test(target.modelId) ? "tags" : request.promptInput.mode === "edit" ? "edit" : "natural",
+        output_language: language, mode: request.promptInput.mode, fields, user_text: userText,
+        images: references.map((_, index) => ({ index: index + 1, role: roles[index] || (index === 0 ? "主体参考图" : "辅助参考图") })), has_mask: Boolean(mask) };
+      const content: Array<{ type: "input_text"; text: string } | { type: "input_image"; image_url: string }> = [{ type: "input_text", text: JSON.stringify(payload) }];
+      references.forEach((source, index) => content.push({ type: "input_text", text: `Image ${index + 1}` }, { type: "input_image", image_url: promptPreview(source) }));
+      if (mask) content.push({ type: "input_text", text: "编辑范围蒙版（不是编号参考图）" }, { type: "input_image", image_url: promptPreview(mask) });
       const invoke = (signal?: AbortSignal) => optimizer!.invoke(system, content, { userId: actor.id, compilationId: claim.id, ...(signal ? { signal } : {}) });
       const result = this.fallbackPolicy && request.toolKey?.startsWith("creative-")
         ? await withOptimizerDeadline(this.fallbackPolicy.PROMPT_OPTIMIZATION_TIMEOUT_MS, invoke) : await invoke();

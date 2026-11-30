@@ -22,3 +22,16 @@ test("cancelling before the batch dispatches creates no task even if some slots 
     const r=await batchTryout(jobs(2),async(id,_chip,_at,send)=>{const res=await send!({kind:"wear",tier:"quick",canvasId:"canvas",nodeId:id,requestId:id,model:{auto:true},productAssetIds:["original"]},"staff",()=>true);expect(res.status).toBe(409);},"staff",()=>false,(async()=>{sends++;return Response.json({});}) as typeof fetch);
     expect(sends).toBe(0);expect(r).toMatchObject({sent:0,rejected:2,accepted:[],unknown:0});
 });
+
+for(const reason of ["journal write failed","owner changed"] as const)test(reason+" blocks the entire paid submission",async()=>{
+    let active=true,writes=0,posts=0;
+    const outcome=await batchTryout(jobs(12),async(id,_chip,_at,send)=>{
+        const response=await send!({kind:"wear",tier:"quick",canvasId:"canvas",nodeId:id,requestId:id,model:{auto:true},productAssetIds:["original"]},"staff",()=>active);
+        expect(response.status).toBe(409);
+    },"staff",()=>active,(async()=>{posts++;return Response.json({});}) as typeof fetch,async items=>{
+        expect(items.length).toBe(12);writes++;
+        if(reason==="owner changed")active=false;
+        else throw new Error("quota");
+    });
+    expect(writes).toBe(1);expect(posts).toBe(0);expect(outcome).toMatchObject({sent:0,accepted:[],rejected:12});
+});

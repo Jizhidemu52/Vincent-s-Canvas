@@ -46,7 +46,7 @@ export function colorDrop(context:CanvasImageActionRuntimeContext):DropColor{
         let uncertain=false,finishedNotice=false;
         const notice=transport?undefined:tryoutNotice(context.notification,owner,isCurrent,1);
         try{
-            await persist();
+            if(!transport)await persist();
             if(!valid())return;
             if(url&&!serverMediaId(url)&&!url.startsWith("data:image/")&&!url.startsWith("blob:"))throw new Error("请先将原图存入当前画布");
             const sourceAssetId=metadata.serverAssetId||serverMediaId(url)||serverMediaId(await ensureCloudMedia(owner,{url,storageKey:metadata.storageKey,mimeType:metadata.mimeType,name:metadata.originalFileName},{projectId,source:"canvas"}));
@@ -75,7 +75,7 @@ export function colorDrop(context:CanvasImageActionRuntimeContext):DropColor{
             if(!await runtime.waitForWriteAccess()||!valid())return;
             trackQuickDisplay(result.taskId,owner,droppedAt,submittedAt);
             patch({imageTask:{...binding,taskId:result.taskId},sourceTaskId:result.taskId,prompt:result.prompt||prompt,tryout:{...trace,...(wear&&typeof result.model?.name==="string"?{model:{name:result.model.name,...(typeof result.model.presetId==="string"?{presetId:result.model.presetId}:typeof result.model.assetId==="string"?{assetId:result.model.assetId}:{})}}:{}),prompt:result.prompt||prompt,timing:{droppedAt,submittedAt}}});
-            await persist();
+            if(!transport)await persist();
             if(valid())void runtime.recoverPending(id);
         }catch(error){
             if(!await runtime.waitForWriteAccess()||!valid())return;
@@ -83,7 +83,7 @@ export function colorDrop(context:CanvasImageActionRuntimeContext):DropColor{
             patch({status:"error",errorDetails:reason,...(uncertain?{}:{imageTask:undefined})});
             if(!transport&&!uncertain)void message.warning(reason);
             if(notice&&!finishedNotice){finishedNotice=true;await notice.finish({accepted:[],rejected:uncertain?0:1,unknown:uncertain?1:0});}
-            await persist();
+            if(!transport)await persist();
             if(uncertain&&valid())void runtime.recoverPending(id);
         }finally{if(!finishedNotice)notice?.dismiss();}
     };

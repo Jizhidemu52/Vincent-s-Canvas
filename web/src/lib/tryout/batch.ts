@@ -7,7 +7,7 @@ export type BatchJob={nodeId:string;chip:TryoutChip|WearChip};
 export type BatchOutcome={planned:number;sent:number;accepted:string[];rejected:number;unknown:number;truncated:boolean};
 const local=(status:number,message:string)=>Response.json({message},{status});
 type Slot={input:TryoutSubmissionInput;owner:string;current:()=>boolean;finish:(r:Response)=>void};
-export async function batchTryout(jobs:BatchJob[],drop:DropColor,owner:string,canSend:()=>boolean,send:typeof fetch=fetch):Promise<BatchOutcome>{
+export async function batchTryout(jobs:BatchJob[],drop:DropColor,owner:string,canSend:()=>boolean,send:typeof fetch=fetch,stage?:(items:TryoutSubmissionInput[])=>Promise<void>):Promise<BatchOutcome>{
     const picked=jobs.slice(0,TRYOUT_BATCH_MAX),outcome:BatchOutcome={planned:picked.length,sent:0,accepted:[],rejected:0,unknown:0,truncated:picked.length!==jobs.length};
     const slots=new Map<number,Slot>(),completed:Promise<unknown>[]=[],at=Date.now();
     await Promise.all(picked.map((job,i)=>new Promise<void>(ready=>{
@@ -19,6 +19,17 @@ export async function batchTryout(jobs:BatchJob[],drop:DropColor,owner:string,ca
         const slot=slots.get(i);
         if(slot?.owner===owner&&canSend()&&slot.current())live.push(slot);
         else{outcome.rejected++;slot?.finish(local(409,"画布已改变或已取消，本项未提交"));}
+    }
+    if(live.length && stage){
+        try {
+            await stage(live.map(s=>s.input));
+            for(let i=live.length-1;i>=0;i--) if(!canSend()||!live[i].current()){
+                live[i].finish(local(409,"画布已改变或已取消，本项未提交"));live.splice(i,1);outcome.rejected++;
+            }
+        } catch {
+            for(const s of live)s.finish(local(409,"未能保存试款恢复记录，本组尚未提交"));
+            outcome.rejected+=live.length;live.length=0;
+        }
     }
     if(live.length){
         outcome.sent=live.length;

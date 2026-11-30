@@ -8,7 +8,7 @@ import { accessClause } from "./routes/assets";
 import { requestChatCompletion, CHAT_COMPLETION_PROTOCOLS } from "./routes/chat";
 import { resolveToolExecution } from "./tool-configuration";
 import { decryptSecret } from "./security";
-import { createAssetThumbnailBytes } from "./asset-thumbnails";
+import { createAssetThumbnailBytes, createAssetThumbnailDetails } from "./asset-thumbnails";
 import { PromptCompiler, type PromptActor, type PromptCompilerRuntime, type PromptSource } from "./prompt-compiler";
 import { PromptOptimizationError } from "./prompt-safety";
 import { postgresPromptRecipeStore } from "./prompt-recipe-postgres";
@@ -16,13 +16,24 @@ import { promptHash } from "./prompt-recipe-store";
 import type { ProviderChatImageAccess } from "./provider-chat-images";
 import { validatePromptOptimizerResponse } from "./prompt-optimizer-response";
 
-export async function promptSourceFromBytes(bytes: Uint8Array, declaredMime: string): Promise<PromptSource> {
+async function validatePromptSource(bytes: Uint8Array, declaredMime: string) {
   if (!bytes.length || bytes.length > 50 * 1024 * 1024) throw new PromptOptimizationError("PROMPT_REFERENCE_INVALID", "优化参考图必须小于 50 MiB");
   const actual = await fileTypeFromBuffer(bytes);
   if (!actual || !["image/png", "image/jpeg", "image/webp"].includes(actual.mime) || actual.mime !== declaredMime) throw new PromptOptimizationError("PROMPT_REFERENCE_INVALID", "优化参考图格式无效，请重新上传 PNG、JPEG 或 WebP");
+}
+
+export async function promptSourceFromBytes(bytes: Uint8Array, declaredMime: string) {
+  await validatePromptSource(bytes, declaredMime);
   const preview = (await createAssetThumbnailBytes(bytes, [1024]))[1024];
   if (preview.length > 1.5 * 1024 * 1024) throw new PromptOptimizationError("PROMPT_REFERENCE_INVALID", "优化参考图预览过大，请减少图片复杂度");
-  return { bytes, mimeType: actual.mime, previewDataUrl: `data:image/webp;base64,${preview.toString("base64")}` };
+  return { bytes, mimeType: declaredMime, previewDataUrl: `data:image/webp;base64,${preview.toString("base64")}` };
+}
+
+export async function readPromptSourceBytes(bytes: Uint8Array, declaredMime: string, withPreview: boolean): Promise<PromptSource> {
+  if (withPreview) return promptSourceFromBytes(bytes, declaredMime);
+  await validatePromptSource(bytes, declaredMime);
+  await createAssetThumbnailDetails(bytes, []);
+  return { bytes, mimeType: declaredMime };
 }
 
 export function createPostgresPromptCompiler(db: Database, config: AppConfig, storage = new ObjectStorage(config), providerImages?: ProviderChatImageAccess) {
@@ -48,7 +59,7 @@ export function createPostgresPromptCompiler(db: Database, config: AppConfig, st
           ...(providerImages ? { providerImages: { access: providerImages, userId: context.userId } } : {}) }), row.model_id),
       };
     },
-    readSource: async (actor: PromptActor, url) => {
+    readSource: async (actor: PromptActor, url, withPreview = true) => {
       const id = url.match(/^\/api\/assets\/([0-9a-f-]{36})\/content$/i)?.[1];
       if (!id) throw new PromptOptimizationError("PROMPT_REFERENCE_INVALID", "优化仅接受当前站点中有权访问的参考素材");
       const access = accessClause(actor as SessionUser);
@@ -65,7 +76,7 @@ export function createPostgresPromptCompiler(db: Database, config: AppConfig, st
         if (length > 50 * 1024 * 1024) throw new PromptOptimizationError("PROMPT_REFERENCE_INVALID", "参考图内容超过 50 MiB");
         chunks.push(chunk);
       }
-      return promptSourceFromBytes(Buffer.concat(chunks), row.mimeType);
+      return readPromptSourceBytes(Buffer.concat(chunks), row.mimeType, withPreview);
     },
   };
   return new PromptCompiler(store, runtime, config);
