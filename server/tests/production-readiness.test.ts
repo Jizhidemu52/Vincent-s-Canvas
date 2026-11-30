@@ -30,6 +30,14 @@ const ready = {
 };
 
 describe("production readiness", () => {
+    test("worker startup and deployment checks agree on the 100-slot boundary", () => {
+        const env = { ...ready, DATABASE_URL: "postgres://localhost/test", REDIS_URL: "redis://localhost", WORKER_CONCURRENCY: "100" };
+        expect(loadConfig(env).WORKER_CONCURRENCY).toBe(100);
+        expect(validateProductionEnvironment(env).filter(check => check.level === "error")).toEqual([]);
+        const invalid = { ...env, WORKER_CONCURRENCY: "101" };
+        expect(() => loadConfig(invalid)).toThrow();
+        expect(validateProductionEnvironment(invalid).some(check => check.key === "WORKER_CONCURRENCY" && check.level === "error")).toBe(true);
+    });
     test("enterprise OA requires a trusted HTTPS identity endpoint without embedded credentials", () => {
         for (const endpoint of ["http://oa.company.test/user", "https://name:password@oa.company.test/user", "invalid"]) {
             const env = { ...ready, OA_LOGIN_ENABLED: "true", OA_USERINFO_URL: endpoint };

@@ -67,7 +67,7 @@ openssl rand -base64 32
 | `S3_SECRET_ACCESS_KEY` | 独立对象存储密码，至少 16 位 |
 | `NODE_ENV` / `TRUST_PROXY` | 保留 `production` / `true` |
 | `TASK_MOCK_MODE` | 正式环境为 `false` |
-| `WORKER_CONCURRENCY` | 默认 `10`，程序允许 1–40；还受后台每个模型的并发上限限制 |
+| `WORKER_CONCURRENCY` | 默认 `10`，程序允许 1–100；还受后台每个模型的并发上限限制 |
 | `S3_ENDPOINT` | 保留 `http://minio:9000`，不要改成容器内无法访问的 `localhost` |
 | `S3_PUBLIC_ENDPOINT` | 不需要外部素材引用时可留空；视频/音频供应商拉取素材时见第 6 节 |
 

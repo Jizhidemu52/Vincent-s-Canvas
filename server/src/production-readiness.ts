@@ -34,7 +34,7 @@ export function validateProductionEnvironment(env: Record<string, string | undef
     if (present("TASK_MOCK_MODE")) add("TASK_MOCK_MODE", env.TASK_MOCK_MODE === "false" || options.allowMockMode ? "pass" : "error", env.TASK_MOCK_MODE === "false" ? "正式模型任务模式" : options.allowMockMode ? "测试环境允许模拟任务" : "正式上线前必须关闭 TASK_MOCK_MODE");
 
     if (present("SESSION_TTL_SECONDS")) validateInteger(env, "SESSION_TTL_SECONDS", 900, 604800, add);
-    if (present("WORKER_CONCURRENCY")) validateInteger(env, "WORKER_CONCURRENCY", 1, 40, add);
+    if (present("WORKER_CONCURRENCY")) validateInteger(env, "WORKER_CONCURRENCY", 1, 100, add);
     if (present("POSTGRES_PASSWORD")) validateLength(env, "POSTGRES_PASSWORD", 16, add);
     if (present("BOOTSTRAP_ADMIN_PASSWORD")) validateLength(env, "BOOTSTRAP_ADMIN_PASSWORD", 12, add);
     if (present("S3_SECRET_ACCESS_KEY")) validateLength(env, "S3_SECRET_ACCESS_KEY", 16, add);
