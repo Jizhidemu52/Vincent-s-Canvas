@@ -9,6 +9,7 @@ import { loadConfig } from "../../src/config";
 import type { Cache } from "../../src/db";
 import { withTransaction } from "../../src/db-transaction";
 import { ImageConversationEvents } from "../../src/image-conversation-events";
+import { readConversationActor } from "../../src/image-conversation-execution";
 import { appendConversationEvent, readConversation, turnSnapshot, type TurnRow } from "../../src/image-conversation-store";
 import { resolveEffectiveImageParameters } from "../../src/image-output-policy";
 import { createImageConversationsRouter, imageConversationBoundary, imageConversationErrors } from "../../src/routes/image-conversations";
@@ -190,6 +191,23 @@ integration("image conversation HTTP contract with existing real sessions", () =
     const incomplete = await account(true), forbidden = await request(incomplete.cookie);
     expect(forbidden.status).toBe(403);
     expect(await forbidden.json()).toMatchObject({ code: "ACCOUNT_NOT_READY", data: null });
+  });
+
+  test("WeCom onboarding exemption follows the accepted turn through worker checks", async () => {
+    const user = await account(true);
+    await fixture.db.query("UPDATE sessions SET auth_provider='wecom' WHERE user_id=$1", [user.id]);
+    const created = await request(user.cookie, "", { clientRequestId: randomUUID(), entrypoint: "standalone" });
+    expect(created.status).toBe(201);
+    const path = `/${(await created.json()).data.id}/turns`;
+    const body = { clientRequestId: randomUUID(), expectedStateRevision: 0, text: "讨论帽型" };
+    expect((await request(user.cookie, path, { ...body, wecomSession: true })).status).toBe(400);
+    const accepted = await request(user.cookie, path, body);
+    expect(accepted.status).toBe(202);
+    const { turnId } = (await accepted.json()).data;
+    const turn = (await fixture.db.query<TurnRow>("SELECT * FROM image_conversation_turns WHERE id=$1", [turnId])).rows[0];
+    expect(await readConversationActor(fixture.db, turn)).toMatchObject({ id: user.id, mustChangePassword: false });
+    await fixture.db.query("UPDATE users SET status='disabled' WHERE id=$1", [user.id]);
+    await expect(readConversationActor(fixture.db, turn)).rejects.toMatchObject({ code: "ACCOUNT_NOT_READY" });
   });
 
   test("201/200 creation and 202/200 turn receipts are durable and recovery GET never wakes model work", async () => {

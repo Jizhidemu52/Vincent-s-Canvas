@@ -103,7 +103,7 @@ export function normalizeAcceptedTurn(request: unknown): AcceptedTurnInput {
 function submission(turn: TurnRow, conversation: ConversationRow): TurnSubmissionResult {
   return { turnId: turn.id, stateRevision: safeCounter(conversation.state_revision), state: turn.state, assistant: turnSnapshot(turn).assistant };
 }
-export async function submitImageConversationTurn(db: Database, ownerId: string, conversationId: string, request: unknown): Promise<{ replayed: boolean; result: TurnSubmissionResult }> {
+export async function submitImageConversationTurn(db: Database, ownerId: string, conversationId: string, request: unknown, wecomSession?: true): Promise<{ replayed: boolean; result: TurnSubmissionResult }> {
   const input = normalizeAcceptedTurn(request);
   const { clientRequestId, ...semantic } = input;
   const hash = canonicalPayloadHash({ conversationId, input: semantic });
@@ -153,9 +153,10 @@ export async function submitImageConversationTurn(db: Database, ownerId: string,
     const revision = await client.query<{ state_revision: string }>("UPDATE image_conversations SET state_revision=state_revision+1,updated_at=now() WHERE id=$1 RETURNING state_revision", [conversationId]);
     conversation.state_revision = revision.rows[0].state_revision;
     const turnId = randomUUID();
+    const acceptedInput = wecomSession ? { ...input, wecomSession } : input;
     const inserted = await client.query<TurnRow>(`INSERT INTO image_conversation_turns(id,conversation_id,owner_user_id,client_request_id,payload_hash,input_payload,accepted_revision,input_active_version_id,reply_to_turn_id)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
-    [turnId, conversationId, ownerId, clientRequestId, hash, JSON.stringify(input), conversation.state_revision, inputActiveVersionId, input.replyToTurnId]);
+    [turnId, conversationId, ownerId, clientRequestId, hash, JSON.stringify(acceptedInput), conversation.state_revision, inputActiveVersionId, input.replyToTurnId]);
     for (const version of new Map(versions.filter(item => safeCounter(item.image_no) > previousImageNo).map(item => [item.id, item])).values()) {
       await appendConversationEvent(client, conversation, turnId, "version.created", { stateRevision: safeCounter(conversation.state_revision), version: versionSnapshot(version) });
     }

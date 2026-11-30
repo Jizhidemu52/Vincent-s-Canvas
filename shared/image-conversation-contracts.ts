@@ -489,6 +489,7 @@ export interface ModelRoleBindings {
 
 export interface AcceptedTurnInput extends Omit<SubmitTurnRequest, "attachments" | "replyToTurnId" | "outputPreferences"> {
   schemaVersion: 1;
+  wecomSession?: true;
   attachments: Array<{ assetId: UUID; purpose: AttachmentPurpose }>;
   replyToTurnId: UUID | null;
   outputPreferences: OutputPreferences;

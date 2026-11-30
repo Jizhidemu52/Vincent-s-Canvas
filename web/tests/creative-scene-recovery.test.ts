@@ -237,6 +237,21 @@ test("automatic compilation recovery closes confirmed failure but never continue
     app.unmount();
 });
 
+test("a stale continue action displays clarification questions and disables further submission", async () => {
+    const app = harness(new Map(), pendingLog); await app.initialize();
+    await app.reconcile();
+    const ready = app.render().results[0];
+    app.setCompilation({ ...compilation, questions: ["需要调整哪个部位？"] });
+    await app.render().queryResult(ready, true);
+    const result = app.render().results[0];
+    expect(result.failureKind).toBe("local");
+    expect(result.compilationId).toBeUndefined();
+    expect(result.error).toContain("需要调整哪个部位？");
+    expect(app.render().autoObserving).toBe(false);
+    expect(app.submissions).toHaveLength(0);
+    app.unmount();
+});
+
 test("a paused accepted task is not shown as generating and only an explicit action resumes its original ID", async () => {
     const app = harness(new Map(), pendingLog); await app.initialize();
     app.setTask({ id: "paused-original", requestId: "original-request:0", status: "paused", upstreamTaskId: "existing-upstream", userId: "owner", resultUrls: [], failureReason: "轮询已暂停" });

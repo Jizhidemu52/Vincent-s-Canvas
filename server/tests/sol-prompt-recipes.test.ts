@@ -187,6 +187,14 @@ describe("Sol recipes against the real compiler without network", () => {
     expect(JSON.parse(input.text).output_language).toBe("en");
   });
 
+  test("free optimization accepts the reported two-hat 360-degree presentation", async () => {
+    const prompt = "以图片1为编辑原图，将画面左侧和右侧的两顶帽子分别制作成一组高清360°多角度效果图，展示正面、侧面、背面及过渡角度，并附帽口向内的近景，使内侧针法和线圈清晰可辨。保留两顶帽子各自的原有配色、帽型、毛球、翻边罗纹和花叶装饰，左帽保留平面字母 A，右帽保留立体字母 A。用简短英文标注对应的局部细节，如毛球、翻边、字母装饰和内侧针法。";
+    const f = await fixture("free-optimize", shortResult(prompt));
+    f.input.promptInput.userText = "把图中两个帽子分别生成360°效果图，并对一些细节做对应的简单的英文描述，帽子保持高清可以看清里面的针法和细节";
+    f.input.promptInput.outputLanguage = "zh";
+    expect(await f.compiler.compile(actor, f.input)).toMatchObject({ status: "success", prompt, optimized: true });
+  });
+
   test("clarification remains a complete C5 result and old C3 output is rejected", async () => {
     const prompt = "只调整指定部位的颜色。";
     const f = await fixture("free-optimize", shortResult(prompt, ["需要调整哪个部位？"]));

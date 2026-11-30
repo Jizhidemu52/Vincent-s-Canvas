@@ -78,7 +78,7 @@ export async function runRecraftImage(action: RecraftAction, source: { bytes: Ui
   if (!response.ok) {
     await response.body?.cancel().catch(() => {});
     const message = `Recraft 处理失败（HTTP ${response.status}）`;
-    throw isDefinitiveSubmissionRejection(response.status) || response.status === 402 ? new ProviderSubmissionRejected(message) : new Error(message);
+    throw !response.redirected && (isDefinitiveSubmissionRejection(response.status) || response.status === 402) ? new ProviderSubmissionRejected(message, response) : new Error(message);
   }
   const result = await response.json() as { image?: unknown };
   if (!isRecraftResult(result.image)) throw new RecraftOutputInvalid("Recraft 未返回可验证的原结果链接");

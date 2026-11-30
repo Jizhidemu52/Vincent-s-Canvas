@@ -3,6 +3,7 @@ import type {ProductCard,ProductCardItem} from "../../../shared/product-card";
 import {useUserStore} from "@/stores/use-user-store";
 import {readMediaSource,readUploadedMedia,serverMediaId} from "@/services/canvas-media-links";
 import {useUiText} from "@/lib/i18n";
+import {observeProductCard} from "@/services/api/product-card";
 
 const audiences={women:"女装",men:"男装",kids:"童装",unisex:"通用",unknown:"人群未知"};
 const positions={head:"头部",neck:"颈部",upper:"上身",lower:"下身",full:"全身",hand:"手部",foot:"脚部",shoulder:"肩背",none:"不穿戴"};
@@ -10,7 +11,7 @@ type View={status:"pending"|"ready"|"unavailable";card?:ProductCard};
 export default function ProductCardChips({source,inline=false,onPickPart}:{source:string;inline?:boolean;onPickPart?:(part:string)=>void}){
     const t=useUiText(),owner=useUserStore(s=>s.user?.id),marker=useRef<HTMLDivElement>(null);
     const [card,setCard]=useState<ProductCard|null>(null),[draft,setDraft]=useState<ProductCardItem|null>(null),[saving,setSaving]=useState(false),[note,setNote]=useState("");
-    const endpoint=useRef(""),sequence=useRef(0);
+    const endpoint=useRef(""),sequence=useRef(0),activeCard=useRef<ReturnType<typeof observeProductCard>|undefined>(undefined);
     useEffect(()=>{
         const controller=new AbortController(),generation=++sequence.current;
         let timer=0,started=false;
@@ -26,27 +27,24 @@ export default function ProductCardChips({source,inline=false,onPickPart}:{sourc
                 }
                 if(!id||!current())return;
                 const url="/api/assets/"+id+"/product-card";endpoint.current=url;
-                const read=async(method:"POST"|"GET")=>{
-                    const r=await fetch(url,{method,credentials:"same-origin",signal:controller.signal,headers:{"X-Canvas-Owner-Id":owner},cache:"no-store"});
-                    if(!r.ok)throw new Error("产品卡暂不可用");
-                    return await r.json() as View;
-                };
+                const subscription=observeProductCard(owner,url,next=>{if(current())setCard(next);});
+                activeCard.current=subscription;
                 function observe(view:View,attempt:number){
                     if(!current())return;
-                    if(view.status==="ready"&&view.card?.version===2&&view.card.items.length){setCard(view.card);return;}
+                    if(view.status==="ready")return;
                     if(attempt>=9||view.status==="unavailable")return;
-                    timer=window.setTimeout(()=>{if(current())void read("GET").then(r=>observe(r,attempt+1)).catch(()=>{});},Math.min(8000,1000*2**attempt));
+                    timer=window.setTimeout(()=>{if(current())void subscription.read().then(r=>observe(r,attempt+1)).catch(()=>{});},Math.min(8000,1000*2**attempt));
                 }
-                observe(await read("POST").catch(()=>({status:"pending" as const})),0);
+                observe(await subscription.read(),0);
             }catch{}
         }
         const watcher=new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting)){watcher.disconnect();void start();}});
         if(marker.current)watcher.observe(marker.current.closest("[data-node-id]")??marker.current);
-        return ()=>{watcher.disconnect();controller.abort();window.clearTimeout(timer);};
+        return ()=>{watcher.disconnect();controller.abort();window.clearTimeout(timer);activeCard.current?.stop();activeCard.current=undefined;};
     },[source,owner]);
     const selected=Math.max(0,card?.items.findIndex(i=>i.primary)??0),item=card?.items[selected];
     const save=async(next:ProductCard)=>{
-        const url=endpoint.current,generation=sequence.current;
+        const url=endpoint.current,generation=sequence.current,subscription=activeCard.current;
         if(!url||!owner||saving||useUserStore.getState().user?.id!==owner)return;
         const current=()=>generation===sequence.current&&useUserStore.getState().user?.id===owner;
         setSaving(true);setNote("");
@@ -55,7 +53,8 @@ export default function ProductCardChips({source,inline=false,onPickPart}:{sourc
             if(!r.ok)throw new Error("保存失败");
             const result=await r.json() as View;
             if(!result.card)throw new Error("缺少回执");
-            if(current()){setCard(result.card);setDraft(null);}
+            subscription?.publish(result);
+            if(current())setDraft(null);
         }catch{if(current())setNote(t("未能确认保存，请重新打开核对"));}
         finally{if(current())setSaving(false);}
     };

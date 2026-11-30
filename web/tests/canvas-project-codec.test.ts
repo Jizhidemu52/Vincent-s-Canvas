@@ -1,3 +1,4 @@
+import { serializeCanvasStorageBatch } from "@/lib/canvas/canvas-storage-serializer";
 import { describe, expect, test } from "bun:test";
 import { decodeCanvasProject, encodeCanvasProject, parseCanvasProject, serializeCanvasProject } from "@/lib/canvas/canvas-project-codec";
 import { mergeProjectChanges } from "@/lib/canvas/canvas-persistence-merge";
@@ -69,6 +70,17 @@ describe("compact canvas history", () => {
         }
         expect(current.nodes).toEqual(full.nodes);
         expect(original.nodes[0].position.x).toBe(0);
+    });
+
+    test("saving another edit reuses unchanged history deltas and worker JSON restores all frames", async () => {
+        const first = historyProject(120);
+        const second = { ...first, nodes: first.nodes.map((node, index) => index ? node : { ...node, title: "新名称" }),
+            history: { past: [...first.history!.past, snapshot(first)], future: [] } };
+        const oldHistory = encodeCanvasProject(first).history!;
+        const newer = encodeCanvasProject(second).history!;
+        expect(newer.past[0]).toBe(oldHistory.past[0]);
+        const saved = await serializeCanvasStorageBatch([second]);
+        expect(parseCanvasProject(saved.get(second)!)).toEqual(plain(second));
     });
 
     test("existing fifty-step expanded and delta-v1 documents retain every undo/redo frame", () => {

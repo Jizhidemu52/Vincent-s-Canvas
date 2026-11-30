@@ -321,6 +321,34 @@ describe("versioned prompt-chain strategies", () => {
     expect(await f.compiler.compile(actor, input)).toMatchObject({ status: "failed", errorCode: "PROMPT_TEXT_NOT_PRESERVED" });
   });
 
+  test("manual polishing sends only text, without the image compiler or its output contract", async () => {
+    const text = "两个帽子分别生成360°效果图";
+    const rewritten = "请分别展示两顶帽子的全周视图。";
+    const f = await fixture("free-optimize", "minimal", rewritten);
+    f.runtime.resolveTarget = async () => { throw new Error("Unexpected image model lookup"); };
+    const request = { requestId: randomUUID(), text };
+    const receipt = await f.compiler.compileForResponse(actor, request, "respond-async");
+    expect(await f.compiler.waitForResult(receipt.id, actor.id)).toMatchObject({ status: "success", prompt: rewritten });
+    expect((await f.compiler.compileForResponse(actor, request)).prompt).toBe(rewritten);
+    expect(f.calls).toHaveLength(1);
+    expect(f.calls[0]![1]).toEqual([{ type: "input_text", text }]);
+    expect(f.counts().sourceReads).toBe(0);
+  });
+
+  test("equivalent hat counts and angles pass while required quantities remain enforced", () => {
+    const source = "把两个帽子分别生成360°效果图，帽檐宽5厘米。";
+    for (const output of ["两顶帽子分别展示360度效果图，帽檐宽5厘米。", "Show two hats in 360-degree views with 5 cm brims."])
+      expect(() => assertMinimalPromptFidelity(output, source)).not.toThrow();
+    for (const output of [
+      "一顶帽子生成360度效果图，帽檐宽5厘米。",
+      "两顶帽子生成180度效果图，帽檐宽5厘米。",
+      "两顶帽子生成多角度效果图，帽檐宽5厘米。",
+      "两顶帽子生成360度效果图，帽檐宽3厘米。",
+      "两顶帽子生成360度效果图，帽檐宽5厘米，另加一组纽扣。",
+      "两顶帽子生成十一组高清360度效果图，帽檐宽5厘米。",
+    ]) expect(() => assertMinimalPromptFidelity(output, source)).toThrow();
+  });
+
   test("explicit quantity changes admit an English elided target and a final-only result", () => {
     const english = "Reduce five buttons to two; keep three pockets.";
     for (const output of [

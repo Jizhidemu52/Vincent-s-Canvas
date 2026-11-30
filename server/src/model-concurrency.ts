@@ -3,9 +3,10 @@ import type { Cache, Database } from "./db";
 import { withTransaction } from "./db-transaction";
 
 export const MODEL_LEASE_SECONDS = 180;
+const unknownSubmissionDeadline = "t.upstream_submission_started_at + interval '2 hours'";
 export const occupiedModelSlot = `(t.model_slot_token IS NOT NULL AND (
   (t.status='processing' AND (t.model_slot_expires_at>clock_timestamp() OR t.upstream_submission_started_at IS NOT NULL OR t.upstream_task_id IS NOT NULL))
-  OR (t.status='paused' AND t.paused_kind='submission_unknown' AND t.upstream_submission_started_at IS NOT NULL)))`;
+  OR (t.status='paused' AND t.paused_kind='submission_unknown' AND ${unknownSubmissionDeadline}>clock_timestamp())))`;
 export class TaskExecutionLost extends Error {}
 export type TaskLease = { taskId: string; executionToken: string; modelConfigId: string | null; slotToken: string };
 
@@ -14,7 +15,13 @@ const member = (lease: Pick<TaskLease, "taskId" | "slotToken">) => `${lease.task
 
 // Admissions are serialized by a transaction-scoped model lock. Rebuilding the
 // sorted set from durable reservations makes Redis flush/restart safe as well.
-// Unknown submitted work is intentionally retained until its outcome is known.
+export async function expireUnknownModelSlots(db: Database) {
+  await db.query(`UPDATE tasks t SET paused_kind='needs_review', repair_error_code='SUBMISSION_UNKNOWN',
+      failure_reason='原提交超过两小时仍无回执，已释放模型名额，请管理员核查原任务',
+      execution_token=NULL,lease_expires_at=NULL,model_slot_token=NULL,model_slot_expires_at=NULL,updated_at=now()
+    WHERE t.status='paused' AND t.paused_kind='submission_unknown' AND t.upstream_task_id IS NULL
+      AND t.upstream_result_document IS NULL AND ${unknownSubmissionDeadline}<=clock_timestamp()`);
+}
 const acquireScript = `
 redis.call('DEL', KEYS[1])
 local snapshot = cjson.decode(ARGV[5])

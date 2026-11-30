@@ -51,7 +51,7 @@ const code = ts.transpileModule(declarations.map(node => node.getText(ast).repla
     // The lazy runtime re-exports this real preparation function; retain the storage fixture below.
     .replace('import("./canvas-node-upload-runtime")', "Promise.resolve({ prepareCanvasMediaNode, importCanvasFiles })")
     .replace('import("@/lib/canvas/canvas-system-clipboard")', "({ then: callback => { callback(clipboardModule); return { catch: () => {} }; } })")
-    .replace('import("@/lib/canvas/canvas-clipboard-media-check")', "Promise.resolve({ unavailableCanvasClipboardMedia: async () => [] })");
+    .replace('import("@/lib/canvas/canvas-clipboard-media-check")', "Promise.resolve({ canvasClipboardWarning: async () => null })");
 const selectionCode = ts.transpileModule(selectionEffect!.getText(ast), { compilerOptions: { target: ts.ScriptTarget.ESNext } }).outputText;
 
 function data(files: File[] = [], text = "", items: Array<{ kind: string; type: string; getAsFile(): File | null }> = []) {

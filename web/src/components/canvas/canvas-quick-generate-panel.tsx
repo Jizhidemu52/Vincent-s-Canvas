@@ -43,7 +43,7 @@ export const CanvasQuickGeneratePanel = memo(function CanvasQuickGeneratePanel({
     embedded = false, open, closing = false, promptRef, promptRevision, model, size, quality, count, imageOptions, references, running,
     config, onClose, maskDraft, onDiscardMask, onSubmitMask,
     onModelChange, onSizeChange, onQualityChange, onCountChange, onImageOptionsChange, onSettingsNormalize, onPickReferences, onRemoveReference,
-    onClearReferences, onMoveReference, onMissingConfig, onGenerate, onOptimizedPrompt, positioned, onClearPosition,
+    onClearReferences, onMoveReference, onMissingConfig, onGenerate, positioned, onClearPosition,
     referenceScopeKey = "", referencesLoading = false, onAddReferenceFiles,
     sourceNode, derivatives, mentionImages, onAddMentionReference, onPromptChange, onRestorePrompt, onContinue, onRegenerate, onRestoreGeneration, onLocateDerivative,
 }: CanvasQuickGeneratePanelProps) {
@@ -135,7 +135,7 @@ export const CanvasQuickGeneratePanel = memo(function CanvasQuickGeneratePanel({
                     onChange={mentions.handleChange} onSelect={mentions.handleSelect}
                     onKeyDown={mentions.handleKeyDown} canGenerate={!disabled} onGenerate={onGenerate} /></Tooltip></div> : <p className="my-3 text-xs leading-5" role="status">{t("添加 2–4 张参考图，直接融合，不使用提示词。原有描述会保留，切换模型后可继续编辑。")}</p>}
                 {mentionError ? <p role="alert" className="my-2 text-xs" style={{ color: theme.node.danger }}>{mentionError}</p> : null}
-                {profile.requiresPrompt && prompt.trim() ? <PromptOptimizeButton scopeKey={referenceScopeKey} config={boundConfig} prompt={prompt} references={references} operationType={toolKey === "canvas-image" ? "image_generation" : "inpaint"} toolKey={toolKey} disabled={running} onBusyChange={setOptimizing} onApply={(value, _compilation, input) => { promptRef.current = value; setPrompt(value); onPromptChange?.(value); onOptimizedPrompt?.(value, input, references); }} /> : null}
+                {profile.requiresPrompt && prompt.trim() ? <PromptOptimizeButton scopeKey={referenceScopeKey} prompt={prompt} disabled={running} onBusyChange={setOptimizing} onApply={updatePrompt} /> : null}
                 {imageDrop.dragging || referenceBusy ? <p role="status" className="my-2 text-xs" style={{ color: theme.node.text }}>{t(referenceBusy ? "正在读取拖入图片，请稍候。" : "松开以添加参考图，不会自动生成")}</p> : null}
                 <div className="cw-reference-row">
                     <Tooltip title={referenceDisabledReason || undefined}><span className="flex min-w-0 flex-1"><button type="button" className="cw-add-reference" aria-label={t("添加参考图")} aria-description={referenceDisabledReason || undefined} style={referenceDisabledReason ? { pointerEvents: "none" } : undefined} disabled={!open || running || referenceBusy || references.length >= referenceValidation.maximum} onClick={onPickReferences}><Plus size={15} aria-hidden /><span>{t("添加参考图")}</span></button></span></Tooltip>

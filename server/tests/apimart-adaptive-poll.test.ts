@@ -2,11 +2,31 @@ import { expect, test } from "bun:test";
 import ts from "typescript";
 import { ApiMartImageTaskPending, stepApiMartImageTask } from "../src/apimart-image";
 import { stepApiMartVideoTask, VideoTaskPending } from "../src/media-runtime";
+import { ProviderSubmissionRejected } from "../src/provider-submission-policy";
 
 const now = Date.parse("2026-10-24T00:00:00.000Z");
 const image = { baseUrl: "https://provider.example/v1", apiKey: "fixture-only", modelId: "gpt-image-2.5-flare", prompt: "product", parameters: {}, upstreamTaskId: "original", submissionStarted: true };
 const video = { ...image, modelId: "wan2.7", beforeSubmit: async () => { throw new Error("Cannot submit again"); }, onSubmitted: async () => { throw new Error("Cannot replace ID"); } };
 const boundaries = [[0, 2_000], [29_999, 2_000], [30_000, 5_000], [119_999, 5_000], [120_000, 10_000], [299_999, 10_000], [300_000, 30_000], [900_000, 30_000]] as const;
+
+test.each(["gpt-image-2.5-flare", "wan2.7"])("%s marks only direct POST 429 as safe to resubmit", async modelId => {
+  for (const method of ["POST", "GET"]) {
+    const input = { ...image, modelId, upstreamTaskId: method === "GET" ? "original" : null, submissionStarted: method === "GET",
+      onSubmitted: async () => { throw new Error("Unexpected task ID"); } };
+    const runtime = { sleep: async () => {}, fetch: async (_url: string, init?: RequestInit) => {
+      expect(init?.method).toBe(method);
+      return new Response(null, { status: 429, headers: { "Retry-After": "60" } });
+    } };
+    const operation = modelId === "wan2.7" ? stepApiMartVideoTask({ ...input, beforeSubmit: async () => true }, runtime)
+      : stepApiMartImageTask(input, runtime);
+    const error = await operation.catch(error => error);
+    if (method === "GET") expect(error).not.toBeInstanceOf(ProviderSubmissionRejected);
+    else {
+      expect(error).toBeInstanceOf(ProviderSubmissionRejected);
+      expect(error.retryDelay(1)).toBe(60_000);
+    }
+  }
+});
 
 for (const [ageMs, expectedMs] of boundaries) test(`pending image/video age ${ageMs}ms schedules ${expectedMs}ms without resubmission`, async () => {
   for (const modelId of ["gpt-image-2.5-flare", "gemini-nano-banana-2.1", "wan2.7"]) {

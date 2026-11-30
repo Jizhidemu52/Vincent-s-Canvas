@@ -921,31 +921,32 @@ describe("image workspace isolation", () => {
 
 describe("image optimization uses the workspace operation", () => {
     const references = [{ id: "reference", name: "source.png", type: "image/png", dataUrl: "data:image/png;base64,YQ==" }];
-    const compiled = { scene: "free-optimize", userText: "make it blue", fields: {}, mode: "edit", referenceRoles: ["source.png"], compilationId: "11111111-1111-4111-8111-111111111111" };
     const makePage = () => pageHarness([], async () => [{ id: "result", dataUrl: "data:image/png;base64,YQ==" }]);
 
     test("the default image-edit entry keeps editing mode and references from optimizer to task", async () => {
         const page = makePage(); await page.settle();
         page.references().onChange(references);
         page.prompt().onChange({ target: { value: "make it blue" } });
-        expect(page.optimize().operationType).toBe("inpaint");
-        page.optimize().onApply("optimized blue", {}, compiled);
+        expect(page.optimize().prompt).toBe("make it blue");
+        page.optimize().onApply("optimized blue");
+        expect(page.requests).toHaveLength(0);
         page.generate().onClick(); await page.settle();
         expect(page.requests).toHaveLength(1);
         expect(page.requests[0]!.kind).toBe("edit");
-        expect(page.requests[0]!.args[4]).toMatchObject({ operationType: "inpaint", tool: "image-edit", promptInput: compiled });
+        expect(page.requests[0]!.args[4]).toMatchObject({ operationType: "inpaint", tool: "image-edit" });
+        expect(page.requests[0]!.args[1]).toBe("optimized blue");
         expect(page.requests[0]!.args[2]).toHaveLength(1);
     });
 
-    test("changing models discards an old manual compilation but preserves the visible prompt", async () => {
+    test("changing models preserves the polished prompt until manual submission", async () => {
         const page = makePage(); await page.settle();
         addEditSource(page);
         page.prompt().onChange({ target: { value: "make it blue" } });
-        page.optimize().onApply("optimized blue", {}, { ...compiled, referenceRoles: [] });
+        page.optimize().onApply("optimized blue");
+        expect(page.requests).toHaveLength(0);
         page.config.imageModel = page.config.model = "replacement-model";
         await page.settle();
         expect(page.prompt().value).toBe("optimized blue");
-        // Returning to the original model must not resurrect the invalidated binding.
         page.config.imageModel = page.config.model = "test-model";
         page.generate().onClick(); await page.settle();
         expect(page.requests[0]!.kind).toBe("edit");
@@ -957,7 +958,7 @@ describe("image optimization uses the workspace operation", () => {
         const page = makePage(); page.navigate("detail-enhance"); await page.settle();
         page.references().onChange(references);
         page.prompt().onChange({ target: { value: "preserve fabric and enhance detail" } });
-        expect(page.optimize().operationType).toBe("upscale");
+        expect(page.optimize().prompt).toBe("preserve fabric and enhance detail");
         expect(page.generate().disabled).toBe(false);
         page.generate().onClick(); await page.settle();
         expect(page.requests[0]!.kind).toBe("edit");
@@ -971,7 +972,7 @@ describe("image optimization uses the workspace operation", () => {
         await page.settle();
         page.references().onChange(references);
         page.prompt().onChange({ target: { value: "a blue dress" } });
-        expect(page.optimize()).toMatchObject({ scene: "text-to-style", operationType: "image_generation" });
+        expect(page.optimize().prompt).toBe("a blue dress");
         page.generate().onClick(); await page.settle();
         expect(page.requests[0]!.kind).toBe("generate");
         expect(page.requests[0]!.args[2]).toMatchObject({ operationType: "image_generation", promptInput: { scene: "text-to-style", mode: "generate" } });

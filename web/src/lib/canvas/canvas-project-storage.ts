@@ -5,6 +5,7 @@ import { mergeProjectChanges, type ProjectChange } from "./canvas-persistence-me
 import { decodeCanvasProject, encodeCanvasProject, parseCanvasProject, serializeCanvasProject } from "./canvas-project-codec";
 import type { CanvasProject } from "@/stores/canvas/use-canvas-store";
 import { canvasProjectSummary, type CanvasProjectSummary } from "./canvas-project-summary";
+import { serializeCanvasStorageBatch } from "./canvas-storage-serializer";
 import { isCanvasStorageQuotaError } from "./canvas-storage-capacity";
 
 // One ordered manifest and one lossless JSON per project. Separate keys leave
@@ -61,8 +62,10 @@ function transaction<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore, r
     });
 }
 
+const storedText = new WeakMap<CanvasProject, { name: string; text: string }>();
+
 // Enqueue requests synchronously in IDB callbacks; never await inside a transaction.
-function readDocuments(store: IDBObjectStore, name: string, ids: string[], done: (projects: CanvasProject[]) => void, fail: (error: unknown) => void) {
+function readDocuments(store: IDBObjectStore, name: string, ids: string[], done: (projects: CanvasProject[]) => void, fail: (error: unknown) => void, changes?: ReadonlyMap<string, ProjectChange<CanvasProject>>) {
     if (!ids.length) { done([]); return; }
     const projects: CanvasProject[] = new Array(ids.length);
     let remaining = ids.length;
@@ -71,12 +74,15 @@ function readDocuments(store: IDBObjectStore, name: string, ids: string[], done:
         reading.onsuccess = () => {
             try {
                 if (typeof reading.result !== "string") throw new Error(`画布项目 ${id} 内容缺失，未覆盖原数据`);
-                const project = parseCanvasProject(reading.result);
+                const base = changes?.get(id)?.base;
+                const saved = base && storedText.get(base);
+                const project = base && saved?.name === name && saved.text === reading.result ? base : parseCanvasProject(reading.result);
                 if (!project || project.id !== id) throw new Error("画布项目 ID 与索引不一致");
                 const view = store.get(viewKey(name, id));
                 view.onsuccess = () => {
                     try {
                         projects[index] = withView(project, view.result);
+                        storedText.set(projects[index], { name, text: reading.result });
                         if (--remaining === 0) done(projects);
                     } catch (error) { fail(error); }
                 };
@@ -109,7 +115,11 @@ export async function readCanvasProject(name: string, id: string): Promise<Canva
                 if (project && project.id !== id) throw new Error("画布项目 ID 与索引不一致");
                 if (!project) { result(null); return; }
                 const view = store.get(viewKey(name, id));
-                view.onsuccess = () => result(withView(project, view.result));
+                view.onsuccess = () => {
+                    const restored = withView(project, view.result);
+                    storedText.set(restored, { name, text: reading.result });
+                    result(restored);
+                };
             }
             catch (error) { fail(error); }
         };
@@ -150,6 +160,11 @@ export async function readCanvasLibrary(name: string): Promise<{ projects: Canva
     });
 }
 
+function viewOnlyChange({ base, value }: ProjectChange<CanvasProject>) {
+    return Boolean(base && value && Object.keys(value).every(key => key === "viewport" || key === "selectedNodeIds"
+        || Object.is(base[key as keyof CanvasProject], value[key as keyof CanvasProject])));
+}
+
 export async function writeCanvasProjects(name: string, changes: ReadonlyMap<string, ProjectChange<CanvasProject>>): Promise<CanvasProject[]> {
     if (!await hasIndexedDb()) {
         let written: CanvasProject[] = [];
@@ -160,6 +175,8 @@ export async function writeCanvasProjects(name: string, changes: ReadonlyMap<str
         });
         return written;
     }
+    const outgoing = [...changes.values()].flatMap(change => change.value && !viewOnlyChange(change) ? [change.value] : []);
+    const serialized = await serializeCanvasStorageBatch(outgoing);
     return transaction("readwrite", (store, result, fail) => {
         const reading = store.get(manifestKey(name));
         reading.onsuccess = () => {
@@ -167,10 +184,7 @@ export async function writeCanvasProjects(name: string, changes: ReadonlyMap<str
                 const ids = parseManifest(reading.result);
                 const documentChanges = new Map(changes);
                 for (const [id, change] of changes) {
-                    if (!change.base || !change.value) continue;
-                    const viewOnly = Object.keys(change.value).every(key => key === "viewport" || key === "selectedNodeIds"
-                        || Object.is(change.base![key as keyof CanvasProject], change.value![key as keyof CanvasProject]));
-                    if (!viewOnly) continue;
+                    if (!change.value || !viewOnlyChange(change)) continue;
                     if (ids.includes(id)) store.put({ viewport: change.value.viewport, selectedNodeIds: change.value.selectedNodeIds }, viewKey(name, id));
                     documentChanges.delete(id);
                 }
@@ -186,7 +200,11 @@ export async function writeCanvasProjects(name: string, changes: ReadonlyMap<str
                     const previous = new Map(projects.map(project => [project.id, project]));
                     for (const id of affected) if (!mergedIds.has(id)) { store.delete(documentKey(name, id)); store.delete(summaryKey(name, id)); store.delete(viewKey(name, id)); }
                     for (const project of merged) {
-                        if (project !== previous.get(project.id)) store.put(serializeCanvasProject(project), documentKey(name, project.id));
+                        if (project !== previous.get(project.id)) {
+                            const text = serialized.get(project) ?? serializeCanvasProject(project);
+                            store.put(text, documentKey(name, project.id));
+                            storedText.set(project, { name, text });
+                        }
                         store.put({ viewport: project.viewport, selectedNodeIds: project.selectedNodeIds }, viewKey(name, project.id));
                         store.put(canvasProjectSummary(project), summaryKey(name, project.id));
                     }
@@ -194,7 +212,7 @@ export async function writeCanvasProjects(name: string, changes: ReadonlyMap<str
                     const nextIds = [...merged.filter(project => !existingIds.has(project.id)).map(project => project.id), ...ids.filter(id => !affectedIds.has(id) || mergedIds.has(id))];
                     store.put(nextIds, manifestKey(name));
                     result(merged);
-                }, fail);
+                }, fail, documentChanges);
             } catch (error) { fail(error); }
         };
     });

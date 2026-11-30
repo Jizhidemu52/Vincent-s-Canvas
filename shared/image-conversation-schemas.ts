@@ -144,6 +144,7 @@ export const submitTurnRequestSchema = z.strictObject({
 }) satisfies z.ZodType<Contract.SubmitTurnRequest>;
 export const acceptedTurnInputSchema = z.strictObject({
     schemaVersion: z.literal(1),
+    wecomSession: z.literal(true).optional(),
     ...turnInputFields,
     attachments: z
         .array(z.strictObject({ assetId: uuidSchema, purpose: attachmentPurposeSchema }))

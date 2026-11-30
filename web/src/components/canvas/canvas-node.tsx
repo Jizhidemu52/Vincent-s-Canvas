@@ -182,7 +182,7 @@ export const CanvasNode = React.memo(function CanvasNode({
     const [textDraft, setTextDraft] = useState(data.metadata?.content || "");
     const [localResizePreview, setLocalResizePreview] = useState<CanvasResizeBounds | null>(null);
     const hasImageContent = data.type === CanvasNodeType.Image && hasCanvasImageSource(data.metadata);
-    const labelsOpen=React.useContext(TryoutLabelVisibility);
+    const labelsOpen=React.useContext(TryoutLabelVisibility)?.has(data.id);
     const productSource=labelsOpen && deploymentFeatures.productCardsEnabled && hasImageContent && !data.metadata?.proposalBoard && data.metadata?.tryout?.kind!=="wear" && (data.metadata?.serverAssetId||data.metadata?.storageKey||data.metadata?.content);
     const hasVideoContent = data.type === CanvasNodeType.Video && Boolean(data.metadata?.content || data.metadata?.storageKey);
     const hasAudioContent = data.type === CanvasNodeType.Audio && Boolean(data.metadata?.content);

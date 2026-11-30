@@ -58,10 +58,10 @@ export function createImageConversationRuntime(db: Database, cache: Cache, confi
     outputLimits: config.IMAGE_CONVERSATION_OUTPUT_LIMITS };
   const dependencies: ImageConversationWorkerDependencies = {
     preparePlanner: async (execution, updateManifest) => {
-      const actor = await readConversationActor(db, execution.conversation.owner_user_id);
+      const actor = await readConversationActor(db, execution.turn);
       await refreshImageConversationSummary(db, execution);
       const context = await buildImageConversationContext(db, execution, { storage: options.storage });
-      const validate = async (prepared: typeof context) => { await prepared.validate(); await readConversationActor(db, actor.id); };
+      const validate = async (prepared: typeof context) => { await prepared.validate(); await readConversationActor(db, execution.turn); };
       const binding = await resolveConversationPlannerBinding(db, execution.conversation.entrypoint);
       const planner = await prepareImageConversationPlanner(db, config, { actor, requestId: `ic:${execution.turn.id}:planner:1`,
         execution: binding, input: context.input, context: context.context, providerImages: options.providerImages, validateContext: () => validate(context),

@@ -11,6 +11,7 @@ import { preflightVideoTask } from "../../server/src/video-task-preflight";
 const model = { id: "10000000-0000-4000-8000-000000000001", name: "Isolated image model", modelId: "gpt-image-2", protocol: "openai", capabilities: ["generate", "edit", "batch"], creditCost: 0, rmbCost: 0 };
 const videoModel = { ...model, id: "10000000-0000-4000-8000-000000000003", name: "Isolated video model", modelId: "doubao-seedance-2.5", capabilities: ["video"] };
 const textOnlyPrompt = "Create a cobalt blue knitted hat, retain the requested construction and material.";
+const polished = "请将帽子的针织颜色改为钴蓝色，其余细节保持原样。";
 const referencePrompt = "Edit Image 1: change only the knit color to cobalt blue; preserve the existing NOVA and 73 lettering, construction and material.";
 const batchPrompt = "Change only the knit color to cobalt blue in each independent source; preserve each source's original lettering and construction.";
 const movie = readFileSync(new URL("./media/video.mp4", import.meta.url));
@@ -58,6 +59,12 @@ async function setupFlow(page: Page, api: MockCanvasApi, video = false) {
         const input = route.request().postDataJSON(); manualPosts.push(input);
         return route.fulfill({ json: { compilation: compile(input) } });
     });
+    await page.route("**/api/prompt-compilations/polish", route => {
+        const input = route.request().postDataJSON();
+        expect(Object.keys(input).sort()).toEqual(["requestId", "text"]);
+        manualPosts.push(input);
+        return route.fulfill({ json: { compilation: { id: randomUUID(), requestId: input.requestId, status: "success", optimized: true, prompt: polished } } });
+    });
     await page.route("**/api/tasks/preflight", route => {
         const input = route.request().postDataJSON();
         const checked = preflightVideoTask({ model: videoModel.modelId, prompt: input.prompt, parameters: input.parameters });
@@ -95,7 +102,7 @@ async function setupFlow(page: Page, api: MockCanvasApi, video = false) {
 }
 
 for (const mode of [{ query: "", name: "legacy image link" }, { query: "?tool=image-edit", name: "image-edit" }]) {
-    test(`${mode.name}: lettering seen only in the synthetic reference survives optimize then one edit`, async ({ page, api }, info) => {
+    test(`${mode.name}: manual polishing returns text before the user submits one image edit`, async ({ page, api }, info) => {
         const flow = await setupFlow(page, api), bytes = await hatImage(page);
         await page.goto(`/image${mode.query}`);
         await expect(page).toHaveURL(/\/image\?tool=image-edit$/);
@@ -104,30 +111,23 @@ for (const mode of [{ query: "", name: "legacy image link" }, { query: "?tool=im
         await pasteReference(input, bytes);
         await expect(page.getByRole("img", { name: "synthetic-hat.png", exact: true })).toBeVisible();
         await page.getByRole("button", { name: "一键优化提示词", exact: true }).click();
-        const preview = page.getByRole("dialog", { name: "核对提示词优化", exact: true });
-        await expect(preview.locator("pre").nth(1)).toHaveText(referencePrompt);
-        await expect(input).toHaveValue("仅将帽子改为钴蓝色，其他保持参考图原样");
-        expect(api.submissions).toHaveLength(0);
-        await preview.getByRole("button", { name: "确认应用", exact: true }).click();
-        await expect(preview).toBeHidden();
-        await expect(input).toHaveValue(referencePrompt);
-        expect(flow.compilations).toHaveLength(1); expect(api.submissions).toHaveLength(0);
-        expect(flow.compilations[0].promptInput.userText).not.toContain("NOVA");
-        expect(flow.compilations[0].compilation.keepText).toEqual(["NOVA", "73"]);
-        expect(flow.compilations[0]).toMatchObject({ toolKey: "image-edit", modelConfigId: model.id, promptInput: { mode: "edit" } });
+        await expect(input).toHaveValue(polished);
+        expect(flow.compilations).toHaveLength(0); expect(api.submissions).toHaveLength(0);
+        expect(flow.manualPosts[0].text).toBe("仅将帽子改为钴蓝色，其他保持参考图原样");
+        await page.screenshot({ path: info.outputPath("prompt-polished.png"), animations: "disabled" });
         await page.getByRole("button", { name: "开始编辑", exact: true }).click();
         await expect(page.getByRole("button", { name: "放入画布", exact: true })).toBeVisible();
-        expect(api.submissions).toHaveLength(1); expect(flow.compilations).toHaveLength(1);
-        expect(api.submissions[0]).toMatchObject({ prompt: referencePrompt, modelConfigId: model.id, toolKey: "image-edit", operationType: "inpaint", promptInput: { mode: "edit", compilationId: flow.compilations[0].compilation.id } });
-        expect(api.submissions[0].sourceUrls).toEqual(flow.compilations[0].sourceUrls);
-        expect(flow.reused).toHaveLength(1);
+        expect(api.submissions).toHaveLength(1); expect(flow.compilations).toHaveLength(0);
+        expect(api.submissions[0]).toMatchObject({ prompt: `以此图作为编辑原图。\n\n${polished}`, modelConfigId: model.id, toolKey: "image-edit", operationType: "inpaint" });
+        expect(api.submissions[0].sourceUrls).toHaveLength(1);
+        expect(flow.reused).toHaveLength(0);
         expect([...api.assetBytes.values()].some(value => value.equals(bytes))).toBe(true);
         await expect.poll(() => page.getByRole("img", { name: "生成结果 1", exact: true }).evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true);
         await page.screenshot({ path: info.outputPath("lettering-preserving-edit.png"), animations: "disabled" });
     });
 }
 
-test("canvas reference optimization preserves literal lettering and reuses the compilation only once", async ({ page, api }) => {
+test("canvas manual polishing fills the editor before one explicit generation", async ({ page, api }) => {
     const flow = await setupFlow(page, api), bytes = await hatImage(page), id = await newCanvas(page);
     await page.getByRole("button", { name: "展开创建面板", exact: true }).click();
     const panel = page.getByTestId("canvas-quick-generate-panel"), prompt = panel.getByRole("textbox", { name: "描述图像", exact: true });
@@ -135,22 +135,16 @@ test("canvas reference optimization preserves literal lettering and reuses the c
     await pasteReference(prompt, bytes);
     await expect(panel.locator(".cw-reference-image")).toHaveCount(1);
     await panel.getByRole("button", { name: "一键优化提示词", exact: true }).click();
-    const preview = page.getByRole("dialog", { name: "核对提示词优化", exact: true });
-    await expect(preview.locator("pre").nth(1)).toHaveText(referencePrompt);
-    await expect(prompt).toHaveValue("仅改变帽子的针织颜色，其他完全保留");
-    expect(api.submissions).toHaveLength(0);
-    await preview.getByRole("button", { name: "确认应用", exact: true }).click();
-    await expect(preview).toBeHidden();
-    await expect(prompt).toHaveValue(referencePrompt);
+    await expect(prompt).toHaveValue(polished);
     expect(api.submissions).toHaveLength(0);
     await panel.getByRole("button", { name: /^生成修改图/ }).click();
     await expect.poll(() => api.submissions.length).toBe(1);
-    await expect.poll(() => api.document(id)?.nodes.some((node: any) => node.metadata?.prompt === referencePrompt && node.metadata?.status === "success")).toBe(true);
-    expect(flow.compilations).toHaveLength(1); expect(flow.reused).toHaveLength(1);
-    expect(api.submissions[0]).toMatchObject({ toolKey: "canvas-edit", operationType: "inpaint", promptInput: { compilationId: flow.compilations[0].compilation.id } });
+    await expect.poll(() => api.document(id)?.nodes.some((node: any) => node.metadata?.prompt === polished && node.metadata?.status === "success")).toBe(true);
+    expect(flow.compilations).toHaveLength(0); expect(flow.reused).toHaveLength(0);
+    expect(api.submissions[0]).toMatchObject({ toolKey: "canvas-edit", operationType: "inpaint" });
     await page.reload();
-    await expect.poll(() => api.document(id)?.nodes.some((node: any) => node.metadata?.prompt === referencePrompt)).toBe(true);
-    expect(api.submissions).toHaveLength(1); expect(flow.compilations).toHaveLength(1);
+    await expect.poll(() => api.document(id)?.nodes.some((node: any) => node.metadata?.prompt === polished)).toBe(true);
+    expect(api.submissions).toHaveLength(1); expect(flow.compilations).toHaveLength(0);
 });
 
 for (const scene of ["text-to-style", "style-to-sketch", "local-restyle", "garment-colorway", "back-design", "pattern-extract", "pattern-colorway", "accessory-design", "pattern-craft"]) {
@@ -288,14 +282,8 @@ test("native mask editing keeps its explicit instruction and mask, without borro
     await expect(panel.locator(".cw-reference-image")).toHaveCount(1);
     await prompt.fill("整张帽子改为钴蓝色，保留所有文字");
     await panel.getByRole("button", { name: "一键优化提示词", exact: true }).click();
-    const preview = page.getByRole("dialog", { name: "核对提示词优化", exact: true });
-    await expect(preview.locator("pre").nth(1)).toHaveText(referencePrompt);
-    await expect(prompt).toHaveValue("整张帽子改为钴蓝色，保留所有文字");
-    expect(api.submissions).toHaveLength(0);
-    await preview.getByRole("button", { name: "确认应用", exact: true }).click();
-    await expect(preview).toBeHidden();
-    await expect(prompt).toHaveValue(referencePrompt);
-    expect(flow.compilations).toHaveLength(1); expect(api.submissions).toHaveLength(0);
+    await expect(prompt).toHaveValue(polished);
+    expect(flow.compilations).toHaveLength(0); expect(api.submissions).toHaveLength(0);
     await node.hover();
     const mask = page.getByRole("button", { name: "涂抹局部", exact: true });
     if (await mask.isVisible()) await mask.click();
@@ -316,9 +304,9 @@ test("native mask editing keeps its explicit instruction and mask, without borro
     const task = api.submissions[0];
     expect(task).toMatchObject({ toolKey: "canvas-mask-edit", operationType: "inpaint" });
     expect(task.prompt).toContain(`只修改蒙版透明区域，其他区域保持不变。${instruction}`);
-    expect(task.prompt).not.toContain(referencePrompt); expect(task.promptInput).toBeUndefined();
+    expect(task.prompt).not.toContain(polished); expect(task.promptInput).toBeUndefined();
     expect(task.sourceUrls).toHaveLength(2); expect(task.parameters.inputArchive.maskReferenceIndex).toBe(1);
-    expect(flow.compilations).toHaveLength(1); expect(flow.reused).toHaveLength(0);
+    expect(flow.compilations).toHaveLength(0); expect(flow.reused).toHaveLength(0);
     await expect.poll(() => api.document(id)?.nodes.some((item: any) => item.id !== nodeId && item.metadata?.status === "success")).toBe(true);
     expect(api.document(id)!.nodes.some((item: any) => item.id === nodeId)).toBe(true);
     expect(api.assetBytes.get(task.sourceUrls[0].split("/")[3])).toEqual(bytes);
@@ -327,7 +315,7 @@ test("native mask editing keeps its explicit instruction and mask, without borro
 test("manual optimizer retains an uncertain request and resumes GET-only observation through a failed lookup", async ({ page, api }, info) => {
     await setupFlow(page, api);
     let posts = 0, lookups = 0, requestId = "";
-    await page.route("**/api/prompt-compilations", route => { posts++; requestId = route.request().postDataJSON().requestId; return route.fulfill({ status: 503, json: { error: "UNKNOWN_SUBMISSION_STATE", message: "isolated uncertain response" } }); });
+    await page.route("**/api/prompt-compilations/polish", route => { posts++; requestId = route.request().postDataJSON().requestId; return route.fulfill({ status: 503, json: { error: "UNKNOWN_SUBMISSION_STATE", message: "isolated uncertain response" } }); });
     await page.route("**/api/prompt-compilations/by-request/**", route => {
         expect(route.request().method()).toBe("GET");
         expect(new URL(route.request().url()).pathname.split("/").at(-1)).toBe(requestId); lookups++;
@@ -337,20 +325,11 @@ test("manual optimizer retains an uncertain request and resumes GET-only observa
     const input = page.getByRole("textbox", { name: "图像提示词", exact: true });
     await input.fill("钴蓝色针织帽");
     await page.getByRole("button", { name: "一键优化提示词", exact: true }).click();
-    const query = page.getByRole("button", { name: "查询原优化请求", exact: true });
+    const query = page.getByRole("button", { name: "查询润色结果", exact: true });
     await expect(query).toBeEnabled();
     expect(posts).toBe(1); expect(lookups).toBe(1); expect(api.submissions).toHaveLength(0);
     await expect(input).toHaveValue("钴蓝色针织帽");
     await query.click();
-    const preview = page.getByRole("dialog", { name: "核对提示词优化", exact: true });
-    await expect(preview.locator("pre").nth(1)).toHaveText(textOnlyPrompt);
-    await expect(input).toHaveValue("钴蓝色针织帽");
-    expect(posts).toBe(1); expect(lookups).toBe(3); expect(api.submissions).toHaveLength(0);
-    await expect(page.locator(".ant-modal")).not.toHaveClass(/ant-zoom-(?:appear|enter)/);
-    await page.screenshot({ path: info.outputPath("manual-original-request-recovered.png"), animations: "disabled" });
-    await info.attach("original-request-recovery.json", { body: JSON.stringify({ requestId, posts, lookups, imageTasks: api.submissions.length }), contentType: "application/json" });
-    await preview.getByRole("button", { name: "确认应用", exact: true }).click();
-    await expect(preview).toBeHidden();
     await expect(input).toHaveValue(textOnlyPrompt);
     expect(posts).toBe(1); expect(lookups).toBe(3); expect(api.submissions).toHaveLength(0);
 });

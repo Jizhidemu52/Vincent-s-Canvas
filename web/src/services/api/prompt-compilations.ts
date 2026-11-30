@@ -51,7 +51,7 @@ export async function observePromptCompilation(requestId: string, options: Promp
 }
 
 /** One POST only. A lost response is reconciled by the same request ID, never replayed. */
-export async function createPromptCompilation(input: { requestId: string; modelConfigId: string; toolKey?: string; promptInput: PromptInputData; sourceUrls: string[] }, signal?: AbortSignal, timing: PromptObservationTiming = {}) {
+export async function createPromptCompilation(input: { requestId: string; text: string } | { requestId: string; modelConfigId: string; toolKey?: string; promptInput: PromptInputData; sourceUrls: string[] }, signal?: AbortSignal, timing: PromptObservationTiming = {}) {
     const now = timing.now ?? Date.now;
     const budget = timing.timeoutMs ?? 210_000;
     const deadline = now() + budget;
@@ -61,7 +61,7 @@ export async function createPromptCompilation(input: { requestId: string; modelC
     let originalError: unknown;
     try {
         postSignal.throwIfAborted();
-        const response = await fetch("/api/prompt-compilations", { method: "POST", credentials: "include", headers: { "content-type": "application/json", Prefer: "respond-async", ...workspaceOwnerHeaders() }, body: JSON.stringify(input), signal: postSignal });
+        const response = await fetch("text" in input ? "/api/prompt-compilations/polish" : "/api/prompt-compilations", { method: "POST", credentials: "include", headers: { "content-type": "application/json", Prefer: "respond-async", ...workspaceOwnerHeaders() }, body: JSON.stringify(input), signal: postSignal });
         const body = await response.json();
         if (!response.ok) {
             const code = body.error || body.code;

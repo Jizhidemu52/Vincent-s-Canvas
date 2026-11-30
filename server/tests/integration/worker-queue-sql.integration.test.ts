@@ -526,5 +526,10 @@ integration("renewal is fenced; stale owners cannot clear a successor's model sl
     await restoreWaitingTasksToQueue(db, redis.cache);
     expect((await db.query("SELECT status,upstream_task_id,model_slot_token FROM tasks WHERE id=$1", [id])).rows[0]).toEqual({ status: "paused", upstream_task_id: null, model_slot_token: lease.slotToken });
     expect(await popReadyTask(redis.cache)).toBeNull();
+    await db.query("UPDATE tasks SET upstream_submission_started_at=now()-interval '121 minutes' WHERE id=$1", [id]);
+    await restoreWaitingTasksToQueue(db, redis.cache);
+    expect((await db.query("SELECT status,paused_kind,model_slot_token FROM tasks WHERE id=$1", [id])).rows[0]).toEqual({status:"paused", paused_kind:"needs_review", model_slot_token:null});
+    expect((await db.query("SELECT status FROM credit_reservations WHERE request_id=$1", [`request-${id}`])).rows[0].status).toBe("held");
+    expect(await popReadyTask(redis.cache)).toBeNull();
   } finally { await fixture.close(); }
 }, 60_000);

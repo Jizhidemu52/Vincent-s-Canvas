@@ -495,3 +495,14 @@ test("view/selection/history-only changes do not upload and cloud payload omits 
     expect(h.state.putCalls[0].document?.viewport).toEqual({ x: 0, y: 0, k: 1 });
     expect(current.history.past).toHaveLength(1);
 });
+
+test("selective cloud saves skip other graphs and the local undo stack", async () => {
+    const h = harness();
+    const active = project("active");
+    active.history = { get past(): never { throw new Error("undo history accessed during cloud save"); }, future: [] };
+    const unrelated = project("unrelated");
+    Object.defineProperty(unrelated, "nodes", { get: () => { throw new Error("unrelated graph accessed"); }, enumerable: true });
+    await h.engine.save([active, unrelated], ["active"]);
+    expect(h.state.putCalls.map(call => call.id)).toEqual(["active"]);
+    expect(h.state.putCalls[0].document?.history).toBeUndefined();
+});

@@ -876,6 +876,10 @@ export function useSceneWorkspace(sceneId: string, handoffToken: string | null =
                     : {status:"pending",progress:"preparing",error:"正在准备提示词，请稍候。"}));
                 return;
             }
+            if (compilation?.questions?.length) {
+                await commit(sceneObservation(currentResult, { status: "failed", failureKind: "local", error: `请补充要求后重新生成：${compilation.questions.join("；")}` }));
+                return;
+            }
             if (compilation?.status !== "success" || !compilation.prompt?.trim()) {
                 await commit(sceneObservation(currentResult, { status: "failed", failureKind: "uncertain", error: "正在查询原任务，不会重新生成。" }));
                 return;

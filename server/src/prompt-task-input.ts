@@ -86,7 +86,7 @@ export async function preparePromptTaskInput<T extends PromptTaskInput>(compiler
   if (["pattern-extract", "pattern-colorway"].includes(promptInput.scene)) {
     const target = await compiler.runtime.resolveTarget(actor, { requestId: input.requestId, modelConfigId: input.modelConfigId,
       toolKey: input.toolKey, promptInput, sourceUrls: input.sourceUrls }, { adminTest: compilation.adminTest === true });
-    parameters = await promptImageBackground(promptInput, target, () => compiler.runtime.readSource(actor, input.sourceUrls[0]!), parameters);
+    parameters = await promptImageBackground(promptInput, target, () => compiler.runtime.readSource(actor, input.sourceUrls[0]!, false), parameters);
   }
   const previewInput = { ...promptInput, compilationId: compilation.id };
   const userInput = original ? { ...promptInput, compilationId: undefined } : previewInput;

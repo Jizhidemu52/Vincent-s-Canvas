@@ -8,6 +8,7 @@ import { QWEN_IMAGE_MODEL, QWEN_IMAGE_REFERENCE_LIMIT } from "../../shared/qwen-
 import { preflightApiMartImageRequest } from "./apimart-image";
 import { BillingError, reserveCredits, settleReservation, type PriceSnapshot } from "./billing";
 import { workflowPollWindow } from "./task-poll-window";
+import { expireUnknownModelSlots } from "./model-concurrency";
 import type { Cache, Database } from "./db";
 import { withTransaction } from "./db-transaction";
 import { preflightStoredVideoTask, validateStoredVideoPreflightSnapshot } from "./stored-video-preflight";
@@ -107,6 +108,7 @@ export async function restoreWaitingTasksToQueue(db: Database, cache: Cache) {
       WHERE status='processing' AND (execution_token IS NOT NULL OR upstream_task_id IS NULL)
         AND (lease_expires_at IS NULL OR lease_expires_at <= now())`,
   );
+  await expireUnknownModelSlots(db);
   const pending = await db.query<{ id: string; priority: TaskPriority; queued_at: string; available_at: string }>(
     `SELECT id,priority,queued_at,available_at FROM tasks WHERE status='waiting'
        OR (status='processing' AND execution_token IS NULL AND upstream_task_id IS NOT NULL) ORDER BY queued_at,id`,

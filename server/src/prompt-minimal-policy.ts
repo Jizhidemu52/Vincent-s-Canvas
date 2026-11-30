@@ -2,7 +2,7 @@ import type { PromptInput } from "../../shared/prompt-contracts";
 import { PromptOptimizationError } from "./prompt-safety";
 import { imagePromptInvariantNumbers, instructionsWithoutArtworkLiterals } from "../../shared/image-prompt-invariants";
 
-export const promptChainRevision = "semantic-bindings-v9";
+export const promptChainRevision = "semantic-bindings-v11";
 
 /** Planner instructions stay server-side; only their visual result is submitted. */
 export const minimalPromptPolicy = [
@@ -21,15 +21,21 @@ const hexes = (text: string) => [...text.matchAll(/#[\da-f]{3}(?:[\da-f]{3})?\b/
   return value.length === 4 ? `#${value.slice(1).split("").map(part => part + part).join("")}` : value;
 });
 const englishNumber = "(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand)";
-const quantityPattern = new RegExp(`(?<![A-Za-z\\d#])(\\d+(?:\\.\\d+)?|[零一二两三四五六七八九十百千]{1,8}|${englishNumber}(?:[ -]+(?:and[ -]+)?${englishNumber})*)\\s*(?:颗|粒|枚|个(?!\\s*空格(?:符)?(?:[\\s，,。；;!！?？、]|和|及|与|$))|只|处|条|根|朵|片|瓣|组|排|行|层|厘米|毫米|公分|cm\\b|mm\\b|%|buttons?\\b|(?:placket\\s+)?(?:snaps?|press[ -]studs?)\\b|pockets?\\b|pieces?\\b|rows?\\b|lines?\\b|layers?\\b|petals?\\b|leaves\\b)`, "giu");
+const quantityPattern = new RegExp(`(?<![A-Za-z\\d#])(\\d+(?:\\.\\d+)?|[零一二两三四五六七八九十百千]{1,8}|${englishNumber}(?:[ -]+(?:and[ -]+)?${englishNumber})*)\\s*(?:颗|粒|枚|个(?!\\s*空格(?:符)?(?:[\\s，,。；;!！?？、]|和|及|与|$))|顶|只|处|条|根|朵|片|瓣|组|排|行|层|厘米|毫米|公分|cm\\b|mm\\b|%|hats?\\b|caps?\\b|beanies\\b|buttons?\\b|(?:placket\\s+)?(?:snaps?|press[ -]studs?)\\b|pockets?\\b|pieces?\\b|rows?\\b|lines?\\b|layers?\\b|petals?\\b|leaves\\b)`, "giu");
 const normalizePocketPair = (text: string) => text.replace(/\bboth\s+(?=pockets\b)/giu, "two ");
+const presentationGroup = /(?<![\d零一二两三四五六七八九十百千])(?:一|1)组(?=(?:高清|清晰|完整|\s|\d+(?:°|度)|多角度|多视角)*(?:效果图|展示图|视图))/gu;
 const quantities = (text: string) => {
   const content = normalizePocketPair(instructionsWithoutArtworkLiterals(text)).replace(/\bimage\s*#?\s*\d+\b|图(?:片)?\s*[\d一二三四五六七八九十]+/giu, "")
-    .replace(/单(?=朵|个|只|片|枚|颗|条|行|组|排|层)/gu, "一")
+    .replace(/单(?=顶|朵|个|只|片|枚|颗|条|行|组|排|层)/gu, "一")
     .replace(/\b(?:a single|single)\s+(?=button|pocket|piece|row|line|layer|petal|leaf)/giu, "one ");
-  return new Set([...content.matchAll(quantityPattern)].flatMap(match => [...imagePromptInvariantNumbers(`${match[1]}枚`)]));
+  const values = new Set([...content.matchAll(quantityPattern)].flatMap(match => [...imagePromptInvariantNumbers(`${match[1]}枚`)]));
+  for (const match of content.matchAll(anglePattern)) {
+    for (const amount of imagePromptInvariantNumbers(`${match[1]}枚`)) values.add(`angle:${amount}`);
+  }
+  return values;
 };
 const quantityNumber = `(\\d+(?:\\.\\d+)?|[零一二两三四五六七八九十百千]{1,8}|${englishNumber}(?:[ -]+(?:and[ -]+)?${englishNumber})*)`;
+const anglePattern = new RegExp(`(?<![A-Za-z\\d#])${quantityNumber}\\s*(?:°|度(?!数)|[- ]?degrees?\\b)`, "giu");
 const affirmativeClauses = (text: string) => instructionsWithoutArtworkLiterals(text).split(/[，,。；;!！?？\n]/u)
   .map(clause => clause.split(/不要|不得|禁止|避免|不应|不能|\b(?:do not|don't|never|not|avoid|rather than|instead of)\b/iu)[0]!.trim()).filter(Boolean);
 const quantityEntityAliases: Record<string, string> = { 纽扣: "button", 扣子: "button", button: "button", buttons: "button", 按扣: "snap", snap: "snap", snaps: "snap", "snap button": "snap", "snap buttons": "snap", "press-stud": "snap", "press-studs": "snap", "press stud": "snap", "press studs": "snap", 口袋: "pocket", 胸袋: "pocket", pocket: "pocket", pockets: "pocket", 花瓣: "petal", 瓣: "petal", petal: "petal", petals: "petal", 叶片: "leaf", 叶子: "leaf", 片叶: "leaf", leaf: "leaf", leaves: "leaf" };
@@ -127,7 +133,8 @@ export function assertMinimalPromptFidelity(prompt: string, inputText: string, q
   const effectiveInput = explicitQuantityChanges(inputText), effectiveOutput = explicitQuantityChanges(prompt);
   const inputQuantities = new Set([...quantities(inputText), ...quantities(effectiveInput.text)]), outputQuantities = new Set([...quantities(prompt), ...quantities(effectiveOutput.text)]);
   if (!questions.length && [...quantities(effectiveInput.text)].some(value => !outputQuantities.has(value))) throw new PromptOptimizationError("PROMPT_QUANTITY_NOT_PRESERVED", "改写未保留明确指定的数量或尺寸，未提交生成。", 422);
-  if ([...outputQuantities].some(value => !inputQuantities.has(value))) throw new PromptOptimizationError("PROMPT_QUANTITY_INVENTED", "改写增加了未经确认的数量或尺寸，未提交生成；请先确认可见部件。", 422);
+  const outputContentQuantities = new Set([...quantities(prompt.replace(presentationGroup, "")), ...quantities(effectiveOutput.text.replace(presentationGroup, ""))]);
+  if ([...outputContentQuantities].some(value => !inputQuantities.has(value))) throw new PromptOptimizationError("PROMPT_QUANTITY_INVENTED", "改写增加了未经确认的数量或尺寸，未提交生成；请先确认可见部件。", 422);
   // Only explicitly preserved quantities become binding invariants. Ordinary
   // change instructions and negative counterexamples are not affirmative locks.
   const supplied = entityQuantities(effectiveInput.text, true), outputEntities = entityQuantities(effectiveOutput.text);

@@ -1095,6 +1095,17 @@ function WirelessCanvasPage({ sessionFlushRef, sessionRecoveryRef, writable }: {
 
     const editorOwner = useUserStore(state => state.user ? `user:${state.user.id}:${state.user.role}` : state.status);
     const tryoutPanel=useTryoutPanel(tryoutEnabled,editorOwner);
+    const tryoutLabelNodes = useMemo(() => {
+        if (!projectLoaded || !tryoutPanel.open) return null;
+        const ids = new Set(selectedNodeIds);
+        for (const {id, metadata} of nodes) {
+            const item = metadata?.tryout;
+            if (!item || (!selectedNodeIds.has(id) && !metadata.imageTask)) continue;
+            ids.add(item.sourceNodeId);
+            for (const product of item.products ?? []) ids.add(product);
+        }
+        return ids;
+    }, [projectLoaded, tryoutPanel.open, selectedNodeIds, nodes]);
     const setTryoutTab=useCanvasGraphSetter("toolboxTab");
     useEffect(()=>{
         if(!projectLoaded||!tryoutEnabled||searchParams.get("tool")!=="tryout")return;
@@ -1535,10 +1546,11 @@ function WirelessCanvasPage({ sessionFlushRef, sessionRecoveryRef, writable }: {
         setContextMenu(null);
         setDialogNodeId(nextNodes[0]?.id || null);
         const ownerId = useUserStore.getState().user?.id;
-        void import("@/lib/canvas/canvas-clipboard-media-check").then(module => module.unavailableCanvasClipboardMedia(nextNodes)).then(missing => {
-            if (savedProjectIdRef.current !== projectId || useUserStore.getState().user?.id !== ownerId) return;
-            if (missing.length) message.warning(displayNotice(uiText("{value1} 个粘贴素材仅存在于原浏览器，当前无法读取。请在原浏览器导出画布备份再导入，或重新上传原文件。", { value1: missing.length })), 8);
-        }).catch(() => { if (savedProjectIdRef.current === projectId && useUserStore.getState().user?.id === ownerId) message.warning(uiText("未能检查粘贴素材。若图片无法读取，请从原浏览器导出画布备份再导入。")); });
+        const stillEditing = () => savedProjectIdRef.current === projectId && useUserStore.getState().user?.id === ownerId;
+        void import("@/lib/canvas/canvas-clipboard-media-check").then(async module => {
+            const notice = await module.canvasClipboardWarning(nextNodes);
+            if (notice && stillEditing()) message.warning(displayNotice(notice), 8);
+        }).catch(() => { if (stillEditing()) message.warning(uiText("未能检查粘贴素材。若图片无法读取，请从原浏览器导出画布备份再导入。")); });
         return true;
     }, [flushPendingHistory, getPastePosition, message, projectId]);
 
@@ -3179,7 +3191,7 @@ function WirelessCanvasPage({ sessionFlushRef, sessionRecoveryRef, writable }: {
                     {visibleConnections.length ? <Suspense fallback={null}><CanvasConnectionHover containerRef={containerRef} connections={visibleConnections} nodeById={connectionNodes.byId} scale={viewport.k} screenToCanvas={screenToCanvas} disabled={isNodeDragging || isNodeResizing || isSelecting || Boolean(connectingParams) || interactionMode === "hand"} onChange={setHoveredConnectionId} onDelete={deleteConnection} /></Suspense> : null}
                     {selectedConnectionId || connectingParams || connectionTargetNodeId ? <Suspense fallback={null}><CanvasConnectionControls edge={selectedConnectionId ? connectionById.get(selectedConnectionId) : undefined} nodes={renderedNodes} nodeById={connectionNodes.byId}
                         scale={viewport.k} theme={theme} connecting={Boolean(connectingParams)} targetId={connectionTargetNodeId} targetHint={connectionTargetHint} canConnect={canConnectNode} onReconnect={handleReconnectStart} /></Suspense> : null}
-                    <TryoutLabelVisibility.Provider value={projectLoaded && tryoutEnabled && tryoutPanel.open}><CanvasNodeLayer nodes={renderedNodes} highlight={graphHighlight}
+                    <TryoutLabelVisibility.Provider value={tryoutLabelNodes}><CanvasNodeLayer nodes={renderedNodes} highlight={graphHighlight}
                         resourceReferences={resourceReferencesForActiveNode} globalReferences={globalResourceReferenceIndex}
                         nodeProps={node => ({
                             theme, themeKey: canvasThemeKey, renderQuality: nodeRenderQuality,

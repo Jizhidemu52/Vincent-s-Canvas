@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { carryoverRequirementsSchema } from "../../shared/design-brief";
-import { promptCompilationRequestSchema, type PromptCompilationRequest, type PromptInput, type AdminPromptCompilation } from "../../shared/prompt-contracts";
+import { promptCompilationRequestSchema, type PolishPromptRequest, type PromptCompilationRequest, type PromptInput, type AdminPromptCompilation } from "../../shared/prompt-contracts";
 import { PromptRecipeStore, promptHash } from "./prompt-recipe-store";
 import { parseOptimizedPrompt, assertPromptOutputContent, assertVideoMotionTimeline, PromptOptimizationError, specifiedPromptText } from "./prompt-safety";
 import { readProviderSubmissionDiagnostics } from "./provider-submission-transport";
@@ -43,10 +43,19 @@ export function normalizePromptFields(input: PromptInput) {
   if (!checked.success) throw new PromptOptimizationError("PROMPT_FIELDS_INVALID", "目标产品、关键特征或沿用要求格式无效或超过长度限制，未提交优化。", 400);
   const fields = structuredClone(checked.data);
   if (input.scene === "series-recipe") {
-    const index = Number(fields.variantIndex ?? fields.branch_index ?? 0);
+    const index = fields.variantIndex ?? fields.branch_index ?? 0;
+    if (typeof index !== "number" || !Number.isInteger(index) || index < 0 || index >= 6
+      || (fields.branch_index !== undefined && index !== fields.branch_index)
+      || (typeof fields.count === "number" && index >= fields.count)) {
+      throw new PromptOptimizationError("PROMPT_FIELDS_INVALID", "系列分支编号超出范围或不一致，请重新选择分支。", 400);
+    }
     fields.branch_index = index;
-    if (Array.isArray(fields.palette)) fields.palette = fields.palette[index] ?? fields.palette[0];
-    if (Array.isArray(fields.positions)) fields.positions = fields.positions[index] ?? fields.positions[0];
+    for (const key of ["palette", "positions"]) {
+      const values = fields[key];
+      if (!Array.isArray(values)) continue;
+      if (index >= values.length) throw new PromptOptimizationError("PROMPT_FIELDS_INVALID", "当前系列分支缺少对应的配色或位置，请补全后生成。", 400);
+      fields[key] = values[index];
+    }
   }
   if (input.scene === "video-motion") {
     Object.assign(fields, videoMotionLabels(fields));
@@ -65,11 +74,36 @@ const normalInput = (input: PromptInput) => { const { compilationId: _id, ...res
 export class PromptCompiler {
   constructor(readonly store: PromptRecipeStore, readonly runtime: PromptCompilerRuntime, readonly fallbackPolicy?: PromptFallbackPolicy) {}
 
-  compileForResponse(actor: PromptActor, data: PromptCompilationRequest, prefer?: string | null) {
-    if (!prefer?.split(",").some(value => value.trim().toLowerCase() === "respond-async")) return this.compile(actor, data);
+  compileForResponse(actor: PromptActor, data: PromptCompilationRequest | PolishPromptRequest, prefer?: string | null) {
+    const run = (onAccepted?: PromptCompileOptions["onAccepted"]) => "text" in data
+      ? this.polish(actor, data, onAccepted) : this.compile(actor, data, { onAccepted });
+    if (!prefer?.split(",").some(value => value.trim().toLowerCase() === "respond-async")) return run();
     return new Promise<AdminPromptCompilation>((resolve, reject) => {
-      void this.compile(actor, data, { onAccepted: resolve }).then(resolve, reject);
+      void run(resolve).then(resolve, reject);
     });
+  }
+
+  private async polish(actor: PromptActor, request: PolishPromptRequest, onAccepted?: PromptCompileOptions["onAccepted"]) {
+    const { recipe, version } = await this.store.active("free-optimize");
+    if (!recipe.modelConfigId) throw new PromptOptimizationError("PROMPT_MODEL_NOT_CONFIGURED", "管理员尚未配置润色模型", 503);
+    const model = await this.runtime.resolveOptimizer(recipe.modelConfigId);
+    const system = "请用原文的语言润色用户输入的提示词，让表达清晰、自然。保留用户的意思、数量、尺寸、指定文字和参考图编号。只返回润色后的正文。";
+    const claim = await this.store.claim({ userId: actor.id, requestId: request.requestId,
+      inputHash: promptHash({ polish: system, text: request.text, model: model.fingerprint }), recipeKey: recipe.key, recipeVersionId: version.id,
+      details: { modelConfigId: model.id, targetModelConfigId: model.id, optimized: false, rawResponse: null, latencyMs: null, actualCost: null, estimatedCost: null, currency: "CNY", inputTokens: null, outputTokens: null, completedAt: null,
+        inputSnapshot: { promptInput: { scene: "free-optimize", fields: {}, userText: request.text, referenceRoles: [], mode: "edit", hasMask: false }, sourceUrls: [] } } });
+    if (!claim.execute) return onAccepted ? (await this.store.getCompilation(claim.id, actor.id))! : this.waitForResult(claim.id, actor.id);
+    onAccepted?.((await this.store.getCompilation(claim.id, actor.id))!);
+    const start = performance.now();
+    try {
+      const result = await model.invoke(system, [{ type: "input_text", text: request.text }], { userId: actor.id, compilationId: claim.id });
+      const prompt = result.content.trim();
+      if (!prompt) throw new PromptOptimizationError("EMPTY_POLISH", "润色模型返回了空文本");
+      await this.store.finish(claim.id, "success", { prompt, optimized: true, latencyMs: Math.round(performance.now() - start), ...usageFields(result.usage, model.estimatedRmbCost) });
+    } catch (error) {
+      await this.store.finish(claim.id, "failed", { message: "这次没有收到完整的润色文本，原文已保留。", errorCode: error instanceof PromptOptimizationError ? error.code : "POLISH_UNAVAILABLE" });
+    }
+    return (await this.store.getCompilation(claim.id, actor.id))!;
   }
 
   async compile(actor: PromptActor, data: PromptCompilationRequest, options: PromptCompileOptions = {}): Promise<AdminPromptCompilation> {

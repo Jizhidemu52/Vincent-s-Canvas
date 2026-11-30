@@ -1,4 +1,5 @@
 export default {
+    "查询润色结果": "Check rewritten text", "暂未收到润色结果，已保留原文。": "No rewrite was received. Your original text is saved in the editor.",
     "图片{count}": "Image {count}", "将图片{count}前移": "Move image {count} earlier", "将图片{count}后移": "Move image {count} later",
     "正在准备工作区…": "Preparing your workspace…",
     "登录账号已变化，正在重新准备工作区…": "Your account has changed. Preparing the new workspace…",

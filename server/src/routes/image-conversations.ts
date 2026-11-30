@@ -81,7 +81,7 @@ export function createImageConversationsRouter(db: Database, options: {
   router.post("/:conversationId/turns", action(async (request, response, userId) => {
     acceptsWrites();
     const id = conversationId(request);
-    const accepted = await submitImageConversationTurn(db, userId, id, request.body);
+    const accepted = await submitImageConversationTurn(db, userId, id, request.body, (request as AuthenticatedRequest).wecomSession);
     response.status(accepted.replayed ? 200 : 202);
     response.json({ code: "OK", data: accepted.result, msg: "" });
     if (!accepted.replayed) {

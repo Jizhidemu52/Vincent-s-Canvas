@@ -139,7 +139,10 @@ export function sessionMiddleware(db: Database, cache: Cache, config: AppConfig,
             authenticated.auth = mapUser(row);
             // Only the server-verified session source bypasses local onboarding.
             // Keep the account's stored password requirement for local logins.
-            if (row.auth_provider === "wecom") authenticated.auth.mustChangePassword = false;
+            if (row.auth_provider === "wecom") {
+                authenticated.wecomSession = true;
+                authenticated.auth.mustChangePassword = false;
+            }
             authenticated.sessionId = row.session_id;
             next();
         } catch (error) {

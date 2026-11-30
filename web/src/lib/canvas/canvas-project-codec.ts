@@ -72,13 +72,20 @@ function snapshotDelta(before: CanvasHistorySnapshot, after: CanvasHistorySnapsh
     };
 }
 
+const historyDeltas = new WeakMap<CanvasHistorySnapshot, WeakMap<CanvasHistorySnapshot, SnapshotDelta>>();
+
 function encodeStack(anchor: CanvasHistorySnapshot, frames: CanvasHistorySnapshot[]): SnapshotDelta[] {
     const encoded: SnapshotDelta[] = new Array(frames.length);
     let previous = anchor;
     // Both undo and redo pop their nearest frame from the end of their stack.
     for (let index = frames.length - 1; index >= 0; index -= 1) {
-        encoded[index] = snapshotDelta(previous, frames[index]);
-        previous = frames[index];
+        const frame = frames[index];
+        let deltas = historyDeltas.get(previous);
+        if (!deltas) historyDeltas.set(previous, deltas = new WeakMap());
+        let delta = deltas.get(frame);
+        if (!delta) deltas.set(frame, delta = snapshotDelta(previous, frame));
+        encoded[index] = delta;
+        previous = frame;
     }
     return encoded;
 }

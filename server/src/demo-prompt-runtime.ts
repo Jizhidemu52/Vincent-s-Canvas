@@ -1,5 +1,5 @@
 import { z, ZodError } from "zod";
-import { promptCompilationRequestSchema, promptRecipeSettingsSchema, promptRecipeVersionSchema } from "../../shared/prompt-contracts";
+import { polishPromptRequestSchema, promptCompilationRequestSchema, promptRecipeSettingsSchema, promptRecipeVersionSchema } from "../../shared/prompt-contracts";
 import type { ModuleKey } from "../../shared/feature-catalog";
 import { PromptCompiler, type PromptActor } from "./prompt-compiler";
 import { PromptRecipeStore, promptHash, publicPromptCompilation, type PromptSql } from "./prompt-recipe-store";
@@ -65,6 +65,10 @@ export async function handleDemoPromptRecipes(request: Request, compiler: Prompt
   if (isAdmin && actor.role !== "super_admin") return json({ error: "FORBIDDEN", message: "仅超级管理员可维护提示词配方" }, 403);
   try {
     if (isPublic) {
+      if (path === publicRoot + "/polish" && request.method === "POST") {
+        const result = await compiler.compileForResponse(actor, polishPromptRequestSchema.parse(await request.json()), request.headers.get("Prefer"));
+        return json({ compilation: publicPromptCompilation(result) }, result.status === "optimizing" ? 202 : 200);
+      }
       if (path === publicRoot && request.method === "POST") {
         const value = await compiler.compileForResponse(actor, promptCompilationRequestSchema.parse(await request.json()), request.headers.get("Prefer"));
         return json({ compilation: publicPromptCompilation(value) }, value.status === "optimizing" ? 202 : 200);

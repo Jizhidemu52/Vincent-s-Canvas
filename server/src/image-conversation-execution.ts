@@ -90,16 +90,24 @@ function assertManualBase(manifest: ContextManifest, base: ImageVersion | null) 
     }
 }
 
-export async function readConversationActor(db: Query, ownerId: string) {
+export async function readConversationActor(db: Query, turn: Pick<ConversationExecution["turn"], "owner_user_id" | "input_payload">) {
     const row = (
         await db.query<UserRow>(
-            `SELECT ${userSelect} FROM users u LEFT JOIN departments d ON d.id=u.department_id WHERE u.id=$1`,
-            [ownerId],
+            `SELECT ${userSelect} FROM users u LEFT JOIN departments d ON d.id=u.department_id WHERE u.id=$1 AND u.deleted_at IS NULL`,
+            [turn.owner_user_id],
         )
     ).rows[0];
-    if (!row || row.status !== "active" || row.must_change_password)
+    if (!row || row.status !== "active")
         throw new ImageConversationError(403, "ACCOUNT_NOT_READY", "账号当前不可执行新任务");
-    return mapUser(row);
+    const actor = mapUser(row);
+    if (turn.input_payload.wecomSession) {
+        if (row.role !== "designer" || row.is_guest)
+            throw new ImageConversationError(403, "ACCOUNT_NOT_READY", "账号当前不可执行新任务");
+        actor.mustChangePassword = false;
+    } else if (actor.mustChangePassword) {
+        throw new ImageConversationError(403, "ACCOUNT_NOT_READY", "账号当前不可执行新任务");
+    }
+    return actor;
 }
 
 async function executionVersions(
@@ -278,7 +286,7 @@ export async function prepareConversationImage(
     if (plan.action !== "edit" && plan.action !== "generate_new") throw new Error("Image task requires an image plan");
     const previousManifest = executionManifest(execution);
     const ownerId = execution.conversation.owner_user_id;
-    const actor = await readConversationActor(db, ownerId);
+    const actor = await readConversationActor(db, execution.turn);
     const versions = await executionVersions(
         db,
         execution,
@@ -424,7 +432,7 @@ export async function prepareConversationImage(
                 [operationType],
             );
             await client.query("SELECT singleton FROM credit_policy WHERE singleton=true FOR SHARE");
-            const currentActor = await readConversationActor(client, ownerId);
+            const currentActor = await readConversationActor(client, execution.turn);
             if (currentActor.departmentId !== actor.departmentId)
                 throw new ImageConversationError(409, "ACCOUNT_NOT_READY", "账号归属已变化，请重新发送需求");
             const current = await imageExecution(client, execution, operationType);

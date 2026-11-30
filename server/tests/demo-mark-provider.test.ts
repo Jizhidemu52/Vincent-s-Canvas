@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import ts from "typescript";
 import { MARK_IMAGE_BASE_URL, MARK_PLATFORM_MODELS, MARK_IMAGE_PROVIDER_ID } from "../../shared/mark-image-models";
 import { ApiMartImageProviderFailure } from "../src/apimart-image";
+import { ProviderSubmissionRejected } from "../src/provider-submission-policy";
 import { createDemoMarkProvider } from "../src/demo-mark-provider";
 import { listAvailableDemoModels } from "../src/demo-provider-configuration";
 import { DemoStateStore, DemoStorageError, materializeDemoAsset } from "../src/demo-state-store";
@@ -38,7 +39,7 @@ function harness(failure?: "prepare" | "preflight" | "submission" | "polling" | 
       if (recipeFailure) throw recipeFailure;
       return { version: { systemPrompt: "PRIVATE_IMAGE_RECIPE_FIXTURE" } };
     } } },
-    demoState, DemoStorageError, materializeDemoAsset, ImageResultPersistenceError, ApiMartImageProviderFailure, MARK_IMAGE_PROVIDER_ID,
+    demoState, DemoStorageError, materializeDemoAsset, ImageResultPersistenceError, ApiMartImageProviderFailure, ProviderSubmissionRejected, MARK_IMAGE_PROVIDER_ID,
     imageTaskFailureDetail, imageTaskPauseReason, isPublicHttpUrl,
     demoAssets: new Map(), demoTasks: new Map(), now: () => new Date().toISOString(),
     gptImage2ProviderId: "legacy-apimart", apiMartBaseUrl: "https://legacy.invalid/v1", apiMartApiKey: "legacy-key-must-not-be-used",

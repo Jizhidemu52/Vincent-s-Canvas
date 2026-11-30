@@ -1413,7 +1413,7 @@ function ImageGenerationWorkspace({ creativePreset, historyTool }: { creativePre
                                 <p className="mt-1 text-xs text-muted-foreground">{uiText("每行一条，可修改或清空；与本次提示词一起提交，不会自动生成。")}</p>
                                 {carryoverError ? <p role="alert" className="mt-1 text-xs text-destructive">{display(carryoverError)}</p> : null}
                             </div> : null}
-                            {requiresPrompt && prompt.trim() ? <PromptOptimizeButton config={effectiveConfig} prompt={prompt} references={references} operationType={operationType} scene={creativePreset?.id as PromptScene | undefined} fields={designRequested ? { carryoverRequirements: normalizedCarryover } : undefined} scopeKey={inputDraftScope} toolKey={toolKey} disabled={running || !draftReady || !handoffReady || Boolean(carryoverError)} onBusyChange={setOptimizingPrompt} onApply={(value, _compilation, input) => { replacePrompt(value); setOptimizedDraft({ prompt: value, input, references: [...references], context: optimizationContext }); }} /> : null}
+                            {requiresPrompt && prompt.trim() ? <PromptOptimizeButton prompt={prompt} scopeKey={inputDraftScope} disabled={running || !draftReady || !handoffReady} onBusyChange={setOptimizingPrompt} onApply={value => { replacePrompt(value); setOptimizedDraft(undefined); }} /> : null}
                             <ReferenceImageTray
                                 references={references}
                                 loading={readingReferences}

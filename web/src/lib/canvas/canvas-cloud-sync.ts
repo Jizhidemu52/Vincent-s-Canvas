@@ -90,7 +90,7 @@ export function createCanvasCloudSync(baseline: CanvasCloudBaseline, io: Depende
         // Another tab can make a deferred document durable before this tab opens
         // it. Adopt its revision only after proving the complete content matches;
         // local Blob/cache fields alone are not a competing edit.
-        if (sameDocument(local, remote.document) || sameDocument(await io.portable(canvasCloudDocument(structuredClone(local))), remote.document)) {
+        if (sameDocument(local, remote.document) || sameDocument(await io.portable(structuredClone(canvasCloudDocument(local))), remote.document)) {
             hydrated.set(local.id, { revision: remote.revision, local: snapshot(local) });
         }
     }
@@ -159,7 +159,7 @@ export function createCanvasCloudSync(baseline: CanvasCloudBaseline, io: Depende
                 hydrated.set(project.id, { revision: remote.revision, local: snapshot(latest) });
                 return latest;
             }
-            if (sameDocument(project, remote.document) || sameDocument(await io.portable(canvasCloudDocument(structuredClone(project))), remote.document)) {
+            if (sameDocument(project, remote.document) || sameDocument(await io.portable(structuredClone(canvasCloudDocument(project))), remote.document)) {
                 baseline[project.id] = { revision: remote.revision, local: snapshot(project) };
                 await checkpoint();
             }
@@ -178,13 +178,18 @@ export function createCanvasCloudSync(baseline: CanvasCloudBaseline, io: Depende
         async save(projects: CanvasProject[], changedIds?: Iterable<string>, skippedIds: ReadonlySet<string> = new Set()) {
             // All dirty decisions use the batch's initial baseline, not changes made
             // by onCopy. Otherwise a stale clean recovery copy can overwrite a newer edit.
-            const current = new Map(structuredClone(projects).map(project => [project.id, project]));
+            const ids = new Set(changedIds ?? projects.map(project => project.id));
+            const needed = new Set([...ids, ...hydrated.keys()]);
+            for (const id of ids) {
+                const redirect = baseline[id]?.redirect;
+                if (redirect) needed.add(redirect);
+            }
+            const current = new Map(projects.filter(project => needed.has(project.id)).map(project => [project.id, structuredClone(canvasCloudDocument(project))]));
             // A failed IndexedDB hydration must not advance the revision of old local
             // data or turn a document that was never stored into a cloud deletion.
             acceptHydrated(current);
             const initial = structuredClone(baseline);
             Object.setPrototypeOf(initial, null);
-            const ids = new Set(changedIds ?? current.keys());
             if (!changedIds) for (const [id, entry] of Object.entries(initial)) if (entry.pendingDelete) ids.add(id);
             const failures: Array<{ id: string; error: unknown }> = [];
 
@@ -222,9 +227,8 @@ export function createCanvasCloudSync(baseline: CanvasCloudBaseline, io: Depende
                 return { copy, revision: saved.revision };
             }
 
-            async function write(id: string, local: CanvasProject | null, revision: number) {
-                const encoded = snapshot(local);
-                const source = local ? canvasCloudDocument(structuredClone(local)) : null;
+            async function write(id: string, local: CanvasProject | null, revision: number, encoded = snapshot(local)) {
+                const source = local ? canvasCloudDocument(local) : null;
                 let portable = source ? await io.portable(source) : null;
                 async function submit(baseRevision: number) {
                     try { return await io.put(id, baseRevision, portable); }
@@ -291,7 +295,7 @@ export function createCanvasCloudSync(baseline: CanvasCloudBaseline, io: Depende
                         baseline[targetId] = { revision: baseline[targetId].revision, local: initial[targetId]?.local ?? null };
                     }
                     baseline[id] = { revision: entry.revision, local: encoded, redirect: saved.id, redirectRevision: saved.revision };
-                } else await write(id, local, entry?.revision || 0);
+                } else await write(id, local, entry?.revision || 0, encoded);
                 hydrated.delete(id);
                 await checkpoint();
                 } catch (error) { failures.push({ id, error }); }

@@ -14,6 +14,10 @@ import { buildOpenAiAudioRequest } from "../src/media-runtime";
 import { normalizeWorkflowOutputs, readPath } from "../src/workflow-runtime";
 import { assertWorkflowTaskContext, workflowTaskContext, WorkflowTaskPending } from "../src/workflow-task-context";
 import { imageAgentProviderPrompt } from "../src/image-agent-profile";
+import { createIsolatedPostgres } from "./helpers/isolated-postgres";
+import { withTransaction } from "../src/db-transaction";
+import { settleReservation } from "../src/billing";
+import { randomUUID } from "node:crypto";
 
 const text = await Bun.file(new URL("../src/worker.ts", import.meta.url)).text();
 const source = ts.createSourceFile("worker.ts", text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
@@ -137,7 +141,7 @@ test("deferred tasks retain original queued_at priority while available_at contr
     db: { query: async () => ({ rows: [{ available_at: availableAt }] }) }, cache: {}, queueScore, TaskExecutionLost,
     scheduleQueuedTask: async (...args: unknown[]) => { calls.push(args); },
   });
-  await worker.deferTask({ id: "old-task", priority: "normal", queued_at: queuedAt, execution_token: "token" }, 2000, true);
+  await worker.deferTask({ id: "old-task", priority: "normal", queued_at: queuedAt, execution_token: "token" }, 2000, "polling");
   expect(calls[0]!.slice(1)).toEqual(["old-task", queueScore("normal", Date.parse(queuedAt)), Date.parse(availableAt)]);
 });
 
@@ -236,3 +240,63 @@ test("only explicit HTTP rejections settle failed submissions, never timeouts, c
     expect(error.message).not.toContain("secret");
   }
 });
+
+test("only a submission 429 can request bounded backoff and Retry-After is a minimum", () => {
+  const delay = (header: string, attempts = 1, status = 429) => new ProviderSubmissionRejected("fixture",
+    new Response(null, { status, headers: { "Retry-After": header } })).retryDelay(attempts);
+  expect(delay("0")).toBe(15_000);
+  expect(delay("invalid", 2)).toBe(30_000);
+  expect(delay("65")).toBe(65_000);
+  const deadline = Math.floor(Date.now() / 1000) * 1000 + 120_000;
+  const dateDelay = delay(new Date(deadline).toUTCString());
+  expect(dateDelay).toBeGreaterThan(118_000);
+  expect(dateDelay).toBeLessThanOrEqual(120_000);
+  expect(delay("901")).toBeNull();
+  expect(delay("5", 3)).toBeNull();
+  for (const status of [401, 408, 409, 503]) expect(delay("5", 1, status)).toBeNull();
+});
+
+test.skipIf(!process.env.PGLITE_RUNTIME_PATH)("worker rate limit backoff keeps one reservation through overlapping claims, eventual success or exhaustion", async () => {
+  const fixture = await createIsolatedPostgres();
+  const { db } = fixture;
+  try {
+    const user = randomUUID();
+    await db.query("INSERT INTO users(id,username,display_name) VALUES($1,$2,'429 fixture')", [user, user]);
+    for (const succeeds of [true, false]) {
+      const id = randomUUID();
+      await db.query("INSERT INTO tasks(id,request_id,user_id,project_id,operation_type,prompt) VALUES($1,$2,$3,'fixture','image_generation','fixture')", [id,id,user]);
+      await db.query(`INSERT INTO credit_reservations(request_id,user_id,operation_type,quantity,credits,rmb_cost,price_snapshot,status)
+        VALUES($1,$2,'image_generation',1,0,0,'{"billingDisabled":true}','held')`, [id,user]);
+      let posts = 0;
+      const worker = productionFunctions(["runTask","deferTask","claimProviderSubmission","assertProviderSubmissionResponse","assertTaskExecution"], {
+        randomUUID, db, cache: {}, config: { TASK_MOCK_MODE: "false" }, TASK_LEASE_SECONDS: 180, withTransaction, settleReservation,
+        acquireModelLease: async () => ({}), releaseModelLease: async () => {}, startTaskLeaseHeartbeat: () => ({ assertOwned() {}, stop() {} }),
+        createGenerationTiming: () => ({ measure: (_stage: string, run: () => unknown) => run(), finish() {} }),
+        queueScore, scheduleQueuedTask: async () => {}, canAutomaticallyRetryTask: () => false, disposeProviderResults,
+        ProviderSubmissionRejected, isDefinitiveSubmissionRejection, submissionWasNotSent, readProviderSubmissionDiagnostics: () => null,
+        VideoSubmissionClaimLost, TaskExecutionLost, VideoTaskPending, ApiMartImageTaskPending, WorkflowTaskPending, VideoProviderFailure, ApiMartImageProviderFailure,
+        executeProvider: async (task: unknown) => {
+          await worker.claimProviderSubmission(task);
+          if (++posts < 3 || !succeeds) await worker.assertProviderSubmissionResponse(new Response(null, { status: 429, headers: { "Retry-After": "60" } }), "fixture");
+          return [{ bytes: Buffer.from("fixture"), mimeType: "image/png" }];
+        },
+        storeResults: async () => ["/fixture.png"],
+      });
+      const state = async () => (await db.query(`SELECT t.status,t.attempts,t.upstream_submission_started_at,
+        t.available_at>now()+interval '55 seconds' AS delayed,r.status AS reservation
+        FROM tasks t JOIN credit_reservations r USING(request_id) WHERE t.id=$1`, [id])).rows[0];
+      for (const attempt of [1, 2]) {
+        await Promise.all([worker.runTask(id), worker.runTask(id)]);
+        expect(posts).toBe(attempt);
+        expect(await state()).toMatchObject({ status: "waiting", attempts: attempt, reservation: "held", delayed: true, upstream_submission_started_at: null });
+        await worker.runTask(id);
+        expect(posts).toBe(attempt);
+        await db.query("UPDATE tasks SET available_at=now() WHERE id=$1", [id]);
+      }
+      await Promise.all([worker.runTask(id), worker.runTask(id)]);
+      expect(await state()).toMatchObject({ status: succeeds ? "success" : "failed", reservation: succeeds ? "captured" : "released", attempts: 3 });
+      expect(posts).toBe(3);
+      expect((await db.query("SELECT count(*)::int AS n FROM generation_history WHERE task_id=$1", [id])).rows[0].n).toBe(1);
+    }
+  } finally { await fixture.close(); }
+}, 30_000);

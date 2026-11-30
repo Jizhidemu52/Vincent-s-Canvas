@@ -167,13 +167,13 @@ async function runTask(taskId: string) {
   try {
     modelLease = await acquireModelLease(db, cache, { taskId, executionToken, modelConfigId: task.model_config_id, limit: task.concurrency_limit ?? 5 });
     if (!modelLease) {
-      await deferTask(task, 2_000, false);
+      await deferTask(task, 2_000, "waiting");
       return;
     }
   } catch (error) {
     // Admission errors never become paid attempts. Redis/database recovery can
     // restore this durable deadline without immediately spinning on the task.
-    await deferTask(task, 5_000, Boolean(task.upstream_task_id)).catch(() => undefined);
+    await deferTask(task, 5_000, task.upstream_task_id ? "polling" : "waiting").catch(() => undefined);
     throw error;
   }
   const heartbeat = startTaskLeaseHeartbeat(db, cache, modelLease, TASK_LEASE_SECONDS);
@@ -242,7 +242,7 @@ async function runTask(taskId: string) {
       if (error instanceof ApiMartImageTaskPending && error.queryFailure) {
         console.warn(JSON.stringify({ event: "worker.image_query_deferred", taskId: task.id, ...error.queryFailure, retryMs: error.nextPollMs }));
       }
-      await deferTask(task, error.nextPollMs, true, null, error instanceof ApiMartImageTaskPending && error.confirmInputDownloadFailure);
+      await deferTask(task, error.nextPollMs, "polling", null, error instanceof ApiMartImageTaskPending && error.confirmInputDownloadFailure);
       outcome = "retry";
       return;
     }
@@ -258,6 +258,7 @@ async function runTask(taskId: string) {
       : task.parameters.imageAgentProfile && !(error instanceof PromptOptimizationError) && !(error instanceof AssetObjectError) && !(error instanceof ImageResultPersistenceError)
       ? "图片助手任务未完成，请查询任务状态；服务端已隐藏上游内部详情。"
       : error instanceof Error ? error.message.slice(0, 2_000) : "任务执行失败";
+    const rejectedDelay = error instanceof ProviderSubmissionRejected ? error.retryDelay(task.attempts) : null;
     if (providerProducedResult || (task.upstream_result_document && "kind" in task.upstream_result_document && task.upstream_result_document.kind === "sync-result") || error instanceof RecraftOutputInvalid || task.paused_kind === "result_repair" || (error instanceof Error && "code" in error && error.code === "RESULT_DOWNLOAD_FAILED")) {
       const decision = layerOutputLimitFailure || error instanceof RecraftOutputInvalid ? { kind: "needs_review" as const, code: "RESULT_OUTPUT_INVALID" } : classifyResultFailure(error, isSeedream55);
       if (decision.code === "STORAGE_ENOSPC") console.error(JSON.stringify({ event: "worker.result_storage_full", taskId: task.id }));
@@ -284,13 +285,20 @@ async function runTask(taskId: string) {
       await pauseOwnedTask(db, task, { kind, code: kind === "submission_unknown" ? "SUBMISSION_UNKNOWN" : kind === "awaiting_query" ? "UPSTREAM_QUERY_PENDING" : kind === "needs_review" ? "INVALID_UPSTREAM_RECEIPT" : "RESULT_DOWNLOAD_FAILED" },
         kind === "result_repair" ? `${reason}；视频上游结果已保存，可恢复原任务继续下载和保存，不会重新生成。` : reason, config.RESULT_REPAIR_MAX_ATTEMPTS);
       outcome = "paused";
+    } else if (rejectedDelay !== null) {
+      await releaseModelLease(db, cache, modelLease);
+      await deferTask(task, rejectedDelay, "rejected_submission", "上游提交限流，原任务等待自动重试");
+      outcome = "retry";
     } else if (canAutomaticallyRetryTask(task.operation_type, task.upstream_submission_started_at, task.attempts)) {
       await releaseModelLease(db, cache, modelLease);
-      await deferTask(task, task.attempts * 5_000, false, reason);
+      await deferTask(task, task.attempts * 5_000, "waiting", reason);
       outcome = "retry";
     } else {
       await withTransaction(db, async client => {
-        const owned = await client.query("SELECT id FROM tasks WHERE id=$1 AND execution_token=$2 AND status='processing' FOR UPDATE", [task.id, executionToken]);
+        const owned = await client.query(`SELECT id FROM tasks WHERE id=$1 AND execution_token=$2 AND status='processing'
+          AND (NOT $3::boolean OR (lease_expires_at>now() AND upstream_submission_started_at IS NOT NULL
+            AND upstream_task_id IS NULL AND upstream_result_document IS NULL)) FOR UPDATE`,
+          [task.id, executionToken, error instanceof ProviderSubmissionRejected && error.httpStatus === 429]);
         if (!owned.rows[0]) throw new TaskExecutionLost("任务执行权已改变，不能重复退款");
         await settleReservation(db, task.request_id, "release", undefined, client);
         await client.query(
@@ -320,13 +328,17 @@ async function runTask(taskId: string) {
   }
 }
 
-async function deferTask(task: WorkRow, milliseconds: number, polling: boolean, reason: string | null = null, confirmInputDownload = false) {
+async function deferTask(task: WorkRow, milliseconds: number, mode: "waiting" | "polling" | "rejected_submission", reason: string | null = null, confirmInputDownload = false) {
   const changed = await db.query<{ available_at: string }>(
     `UPDATE tasks SET status=$1,available_at=clock_timestamp()+($2::int * interval '1 millisecond'),
         reference_download_recheck_at=CASE WHEN $6 THEN COALESCE(reference_download_recheck_at,clock_timestamp()+($2::int * interval '1 millisecond')) ELSE reference_download_recheck_at END,
+        upstream_submission_started_at=CASE WHEN $7 THEN NULL ELSE upstream_submission_started_at END,
+        upstream_workflow_context=CASE WHEN $7 THEN NULL ELSE upstream_workflow_context END,
         execution_token=NULL,lease_expires_at=NULL,failure_reason=COALESCE($3,failure_reason),updated_at=now()
-     WHERE id=$4 AND execution_token=$5 AND status='processing' RETURNING available_at`,
-    [polling ? "processing" : "waiting", milliseconds, reason, task.id, task.execution_token,confirmInputDownload],
+     WHERE id=$4 AND execution_token=$5 AND status='processing'
+       AND (NOT $7 OR (lease_expires_at>now() AND upstream_submission_started_at IS NOT NULL AND upstream_task_id IS NULL
+         AND upstream_result_document IS NULL AND attempts<3 AND repair_attempts=0)) RETURNING available_at`,
+    [mode === "polling" ? "processing" : "waiting", milliseconds, reason, task.id, task.execution_token, confirmInputDownload, mode === "rejected_submission"],
   );
   if (!changed.rows[0]) throw new TaskExecutionLost("任务执行权已改变，不能重新排队");
   const due = new Date(changed.rows[0].available_at).getTime();
@@ -353,7 +365,7 @@ async function assertProviderSubmissionResponse(response: Response, label: strin
   if (response.ok) return;
   await response.body?.cancel().catch(() => undefined);
   const message = `${label}请求失败（HTTP ${response.status}）`;
-  throw isDefinitiveSubmissionRejection(response.status) ? new ProviderSubmissionRejected(message) : new Error(message);
+  throw !response.redirected && isDefinitiveSubmissionRejection(response.status) ? new ProviderSubmissionRejected(message, response) : new Error(message);
 }
 
 import { openAiImageParameters } from "./openai-image-parameters";

@@ -1,6 +1,6 @@
 import { Router, type RequestHandler } from "express";
 import { z, ZodError } from "zod";
-import { promptCompilationRequestSchema, promptRecipeSettingsSchema, promptRecipeVersionSchema } from "../../../shared/prompt-contracts";
+import { polishPromptRequestSchema, promptCompilationRequestSchema, promptRecipeSettingsSchema, promptRecipeVersionSchema } from "../../../shared/prompt-contracts";
 import type { PromptCompiler } from "../prompt-compiler";
 import { publicPromptCompilation, type PromptSql } from "../prompt-recipe-store";
 import { PromptOptimizationError } from "../prompt-safety";
@@ -10,6 +10,10 @@ import type { AuthenticatedRequest } from "../types";
 export function createPromptCompilationsRouter(compiler: PromptCompiler) {
   const router = Router();
   router.use((_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
+  router.post("/polish", route(async (request, response) => {
+    const result = await compiler.compileForResponse((request as AuthenticatedRequest).auth, polishPromptRequestSchema.parse(request.body), request.get("Prefer"));
+    response.status(result.status === "optimizing" ? 202 : 200).json({ compilation: publicPromptCompilation(result) });
+  }));
   router.post("/", route(async (request, response) => {
     const compilation = await compiler.compileForResponse((request as AuthenticatedRequest).auth, promptCompilationRequestSchema.parse(request.body), request.get("Prefer"));
     response.status(compilation.status === "optimizing" ? 202 : 200).json({ compilation: publicPromptCompilation(compilation) });

@@ -37,6 +37,8 @@ export const promptCompilationRequestSchema = z.object({
   sourceUrls: z.array(z.string().max(2_000)).max(50).default([]),
 }).strict();
 export type PromptCompilationRequest = z.infer<typeof promptCompilationRequestSchema>;
+export const polishPromptRequestSchema = promptCompilationRequestSchema.pick({ requestId: true }).extend({ text: z.string().trim().min(1).max(20_000) });
+export type PolishPromptRequest = z.infer<typeof polishPromptRequestSchema>;
 export type PublicPromptCompilation = {
   id: string;
   requestId: string;

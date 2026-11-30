@@ -2470,7 +2470,8 @@ async function runApiMartImageTaskForDemo(
     await completeDemoImageTask(task, user.id, resultUrl, editInput);
   } catch (error) {
     if (isMarkImage) {
-      const paused = Boolean(task.submissionStartedAt || task.upstreamTaskId) && !(error instanceof ApiMartImageProviderFailure);
+      const providerRejected = error instanceof ApiMartImageProviderFailure || error instanceof ProviderSubmissionRejected;
+      const paused = Boolean(task.submissionStartedAt || task.upstreamTaskId) && !providerRejected;
       if (phase === "submission") phase = task.stage === "downloading" ? "download"
         : task.upstreamTaskId ? "polling" : task.submissionStartedAt ? "submission" : "preflight";
       const promptFailure = !paused && phase === "preflight" && error instanceof PromptOptimizationError ? error : undefined;
@@ -2480,7 +2481,7 @@ async function runApiMartImageTaskForDemo(
         lastFailure: promptFailure ? { phase, code: promptFailure.code } : imageTaskFailureDetail(error, phase),
         failureReason: paused
           ? imageTaskPauseReason(phase)
-          : promptFailure ? promptFailure.message : error instanceof ApiMartImageProviderFailure
+          : promptFailure ? promptFailure.message : providerRejected
             ? "Mark 图片服务明确返回任务失败；本次积分已退还。"
             : "Mark 图片参数、参考图或上传准备失败；尚未提交生成，请检查输入与服务端配置。",
       }, user);

@@ -1,6 +1,6 @@
 import { fetchProviderSubmission } from "./provider-submission-transport";
 import { queryProviderTaskStatus } from "./provider-status-query";
-import { isDefinitiveSubmissionRejection } from "./provider-submission-policy";
+import { ProviderSubmissionRejected, isDefinitiveSubmissionRejection } from "./provider-submission-policy";
 import { apiMartPollIntervalMs } from "./apimart-poll-interval";
 import { apimartGpt26DefaultBackground, validateGpt26GifParameters } from "../../shared/gpt26-image-options";
 import { isPublicHttpUrl, normalizeApiMartImageUrl, uploadApiMartImage, validateApiMartGenerationImage } from "./apimart-upload";
@@ -579,7 +579,8 @@ export async function stepApiMartImageTask(input: ApiMartImageTaskInput, runtime
     if (!submit.ok) {
       const detail=await providerMessage(submit,input.apiKey);
       const message = `APIMart 图片任务提交失败：${submit.status} ${hook?detail.replaceAll(hook.webhook_secret,"[redacted]"):detail}`;
-      throw Object.assign(isDefinitiveSubmissionRejection(submit.status) ? new ApiMartImageProviderFailure(message) : new Error(message), { code: "PROVIDER_SUBMISSION_HTTP_ERROR", httpStatus: submit.status });
+      if (submit.status === 429 && !submit.redirected) throw Object.assign(new ProviderSubmissionRejected(message, submit), { code: "PROVIDER_SUBMISSION_HTTP_ERROR" });
+      throw Object.assign(!submit.redirected && isDefinitiveSubmissionRejection(submit.status) ? new ApiMartImageProviderFailure(message) : new Error(message), { code: "PROVIDER_SUBMISSION_HTTP_ERROR", httpStatus: submit.status });
     }
     taskId = readTaskId(await submit.json());
     if (!taskId) throw Object.assign(new Error("APIMart 图片任务未返回 task_id；请核查上游状态，不会自动重新提交"), { code: "PROVIDER_TASK_ID_MISSING" });

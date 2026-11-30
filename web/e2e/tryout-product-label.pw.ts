@@ -9,7 +9,10 @@ for (const height of [1000, 760]) test(`改款结果仅在试款台打开时于�
     api.assetBytes.set(before,readFileSync("public/design-examples/knit-source.webp"));
     api.assetBytes.set(after,readFileSync("public/design-examples/knit.webp"));
     const nodes=[{id:"result",type:"image",title:"毛衣改款",position:{x:560,y:240},width:300,height:300,metadata:{serverAssetId:after,content:url(after),status:"success",compareSources:[{type:"image",content:url(before),label:"修改前毛衣"}]}}];
+    nodes.push({...nodes[0],id:"other",position:{x:90,y:100},metadata:{...nodes[0].metadata,serverAssetId:before,content:url(before)}});
     api.documents.set(id,{id,revision:1,deleted:false,updatedAt:now,document:{id,title:"标签位置核对",createdAt:now,updatedAt:now,nodes,groups:[],connections:[],viewport:{x:0,y:0,k:1},backgroundMode:"dots",showImageInfo:false,chatSessions:[],activeChatId:null}});
+    let unrelated=0;
+    await page.route("**/api/assets/"+before+"/product-card",r=>{unrelated++;return r.fulfill({json:{status:"unavailable"}});});
     let recognitions=0;
     await page.route("**/api/assets/"+after+"/product-card",route=>{
         if(route.request().method()==="POST")recognitions++;
@@ -35,5 +38,7 @@ for (const height of [1000, 760]) test(`改款结果仅在试款台打开时于�
     await expect.poll(async()=>{const [s,c]=await Promise.all([save.boundingBox(),compare.boundingBox()]);return !!s&&!!c&&c.y>=s.y+s.height-1;}).toBe(true);
     await page.getByRole("button",{name:"收起试款台",exact:true}).click();
     await expect(label).toHaveCount(0);await expect(save).toHaveCount(0);await expect(compare).toBeVisible();
+    await page.getByRole("button",{name:"试款台",exact:true}).click();await expect(label).toHaveText(/套头毛衣/);
+    expect(recognitions).toBe(1);expect(unrelated).toBe(0);
     expect(api.submissions).toHaveLength(0);expect(api.batchSubmissions).toHaveLength(0);
 });

@@ -1,7 +1,7 @@
 import { buildVideoProviderRequest, isSupportedVideoModelId, videoTaskStatusPath, type ProviderVideoSource, type VideoProviderParameters } from "./video-models";
 import { prepareVideoProviderSources } from "./video-source-preparation";
 import { queryProviderTaskStatus } from "./provider-status-query";
-import { isDefinitiveSubmissionRejection } from "./provider-submission-policy";
+import { ProviderSubmissionRejected, isDefinitiveSubmissionRejection } from "./provider-submission-policy";
 import { apiMartPollIntervalMs } from "./apimart-poll-interval";
 
 export class VideoProviderFailure extends Error {}
@@ -48,7 +48,8 @@ export async function stepApiMartVideoTask(input: ApiMartVideoInput, runtime: Vi
     if (!submitted.ok) {
       const detail = await readVideoProviderError(submitted, input.apiKey);
       const message = `APIMart 视频提交失败（${submitted.status}）${detail ? `：${detail}` : ""}`;
-      if (isDefinitiveSubmissionRejection(submitted.status)) throw new VideoProviderFailure(message);
+      if (submitted.status === 429 && !submitted.redirected) throw new ProviderSubmissionRejected(message, submitted);
+      if (!submitted.redirected && isDefinitiveSubmissionRejection(submitted.status)) throw new VideoProviderFailure(message);
       throw new Error(message);
     }
     const created = await submitted.json() as { data?: Array<{ task_id?: string }> };
