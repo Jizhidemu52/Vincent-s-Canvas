@@ -53,7 +53,7 @@ function Fixture() {
         <div className="mx-auto max-w-3xl space-y-4" data-testid="panel">
             <Button onClick={() => setDark(value => !value)}>theme</Button>
             <Input.TextArea aria-label="原始提示词" value={prompt} onChange={event => setPrompt(event.target.value)} />
-            <PromptOptimizeButton config={config} prompt={prompt} references={references} operationType="inpaint" toolKey="image-edit" onApply={setPrompt} />
+            <PromptOptimizeButton scopeKey="fixture" prompt={prompt} onApply={setPrompt} />
             <ReferenceImageTray references={references} validation={{ valid: true, minimum: 0, maximum: 16, supportsReferences: true }} onChange={setReferences} onRequestUpload={() => undefined} />
             <pre data-testid="sent" className="whitespace-pre-wrap break-words">{buildDirectImagePrompt(config, prompt, references)}</pre>
             <section className="space-y-2 border-t border-border pt-4">

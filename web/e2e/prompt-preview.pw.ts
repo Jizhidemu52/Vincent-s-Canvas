@@ -22,9 +22,9 @@ test.beforeEach(async ({ page }) => {
             return route.fulfill({ json: { preview: { prompt: fixedPrompt, promptInput: { ...input.promptInput, compilationId: `compiled-${input.requestId}` }, summaryZh: "保留结构、数量与字样，仅修改指定颜色。", nativeNegativePrompt: "额外纽扣、改变原有文字" } } });
         }
         if (url.pathname === "/api/tasks") { taskPosts.push(route.request().postDataJSON()); return route.fulfill({ json: { taskIds: ["fixture-task"] } }); }
-        if (url.pathname === "/api/prompt-compilations") {
+        if (url.pathname === "/api/prompt-compilations/polish") {
             const input = route.request().postDataJSON(); posts.push(input);
-            return route.fulfill({ json: { compilation: { id: "compiled-preview", requestId: input.requestId, status: "success", prompt: `${input.promptInput.userText}\n仅修改指定区域。`, optimized: true, summaryZh: "只整理明确要求", ...(input.promptInput.userText.includes("不明确") ? { questions: ["需要修改哪一块区域？"] } : {}) } } });
+            return route.fulfill({ json: { compilation: { id: "compiled-preview", requestId: input.requestId, status: "success", prompt: `${input.text}\n仅修改指定区域。`, optimized: true } } });
         }
         if (url.pathname.startsWith("/api/")) return route.abort();
         return route.continue();
@@ -83,23 +83,14 @@ for (const change of ["account", "route"] as const) {
     });
 }
 
-test("optimization is a comparison until confirmed; cancel retains exact original and no task is generated", async ({ page }, info) => {
+test("polishing writes only into the editable draft before generation", async ({ page }, info) => {
     const input = page.getByRole("textbox", { name: "原始提示词" });
     const original = await input.inputValue();
-    expect(posts).toHaveLength(0);
     await page.getByRole("button", { name: "一键优化提示词", exact: true }).click();
-    const dialog = page.getByRole("dialog");
-    await expect(dialog).toBeVisible(); await expect(dialog.locator("mark")).toContainText("仅修改指定区域。");
-    await expect(input).toHaveValue(original);
-    await expect(page.locator(".ant-modal")).not.toHaveClass(/ant-zoom-(?:appear|enter)/);
-    await expect(page.locator(".ant-modal")).toHaveCSS("opacity", "1");
-    await page.screenshot({ path: info.outputPath("preview-light-desktop.png"), animations: "disabled" });
-    await page.getByRole("button", { name: "取消，保留原文" }).click();
-    await expect(dialog).not.toBeVisible(); await expect(input).toHaveValue(original);
-    await page.getByRole("button", { name: "一键优化提示词", exact: true }).click();
-    await page.getByRole("button", { name: "确认应用", exact: true }).click();
     await expect(input).toHaveValue(`${original}\n仅修改指定区域。`);
-    expect(posts).toHaveLength(2);
+    expect(posts).toEqual([{ requestId: expect.any(String), text: original }]);
+    expect(taskPosts).toHaveLength(0);
+    await page.screenshot({ path: info.outputPath("preview-light-desktop.png"), animations: "disabled" });
 });
 
 test("image roles follow reorder and remain readable on narrow dark screens", async ({ page }, info) => {
@@ -110,31 +101,31 @@ test("image roles follow reorder and remain readable on narrow dark screens", as
     await page.getByRole("button", { name: "将图片2前移", exact: true }).click();
     await expect(page.getByTestId("sent")).toContainText("图片1：只参考此图的图案。\n图片2：以此图作为编辑原图。");
     await page.getByRole("button", { name: "一键优化提示词", exact: true }).click();
-    await expect(page.getByRole("dialog")).toBeVisible();
-    expect(posts[0].promptInput.referenceRoles).toEqual(["只参考此图的图案。", "以此图作为编辑原图。"]);
-    expect(await page.getByRole("dialog").evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
-    await expect(page.locator(".ant-modal")).not.toHaveClass(/ant-zoom-(?:appear|enter)/);
-    await expect(page.locator(".ant-modal")).toHaveCSS("opacity", "1");
+    await expect(page.getByRole("textbox", { name: "原始提示词" })).toHaveValue(/仅修改指定区域。$/);
+    expect(posts[0]).not.toHaveProperty("sourceUrls");
+    await expect(page.getByTestId("sent")).toContainText("图片1：只参考此图的图案。");
+    expect(await page.getByRole("textbox", { name: "原始提示词" }).evaluate(el => el.getBoundingClientRect().right <= innerWidth)).toBe(true);
     await page.screenshot({ path: info.outputPath("preview-dark-mobile.png"), animations: "disabled" });
 });
 
-test("questions block application instead of turning ambiguity into a finished prompt", async ({ page }) => {
-    await page.getByRole("textbox", { name: "原始提示词" }).fill("不明确的区域改成蓝色");
+test("polishing ambiguous text leaves generation under the user's control", async ({ page }) => {
+    const input = page.getByRole("textbox", { name: "原始提示词" });
+    await input.fill("不明确的区域改成蓝色");
     await page.getByRole("button", { name: "一键优化提示词", exact: true }).click();
-    await expect(page.getByRole("dialog").getByText("需要修改哪一块区域？")).toBeVisible();
-    await expect(page.getByRole("button", { name: "确认应用", exact: true })).toBeDisabled();
+    await expect(input).toHaveValue("不明确的区域改成蓝色\n仅修改指定区域。");
+    expect(taskPosts).toHaveLength(0);
 });
 
 test("a late optimization response never replaces a newer draft", async ({ page }) => {
     let pending: Route | undefined;
-    await page.route("**/api/prompt-compilations", route => { pending = route; });
+    await page.route("**/api/prompt-compilations/polish", route => { pending = route; });
     const input = page.getByRole("textbox", { name: "原始提示词" });
     await page.getByRole("button", { name: "一键优化提示词", exact: true }).click();
     await expect.poll(() => Boolean(pending)).toBe(true);
     await input.fill("新要求：只改成红色，原有文字不变。");
     const submitted = pending!.request().postDataJSON();
     await pending!.fulfill({ json: { compilation: { id: "stale-compilation", requestId: submitted.requestId, status: "success", prompt: "旧的蓝色改写", optimized: true } } });
-    await expect(page.getByText("原优化请求已完成，但输入或参考图已变化，未覆盖当前内容。", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", {name:"一键优化提示词"})).not.toHaveClass(/ant-btn-loading/);
     await expect(page.getByRole("dialog")).not.toBeVisible();
     await expect(input).toHaveValue("新要求：只改成红色，原有文字不变。");
 });
@@ -142,7 +133,7 @@ test("a late optimization response never replaces a newer draft", async ({ page 
 for (const delivery of ["accepted", "lost-response"] as const) {
     test(`asynchronous optimization ${delivery} retrieves the original result automatically without replay`, async ({ page }, info) => {
         let requestId = "", queries = 0, postCount = 0, allowComplete = false;
-        await page.route("**/api/prompt-compilations", route => {
+        await page.route("**/api/prompt-compilations/polish", route => {
             postCount++;
             expect(route.request().headers().prefer).toBe("respond-async");
             requestId = route.request().postDataJSON().requestId;
@@ -159,19 +150,12 @@ for (const delivery of ["accepted", "lost-response"] as const) {
                 ...(ready ? { prompt: "仅把指定区域改为蓝色，保留 6 颗纽扣和原有文字。" } : {}) } } });
         });
         const input = page.getByRole("textbox", { name: "原始提示词" });
-        const original = await input.inputValue();
         await page.getByRole("button", { name: "一键优化提示词", exact: true }).click();
         await expect.poll(() => queries).toBeGreaterThan(0);
-        await expect(page.getByRole("button", { name: /正在优化提示词/ })).toBeVisible();
+        await expect(page.getByRole("button", { name: "一键优化提示词" })).toHaveClass(/ant-btn-loading/);
         await page.screenshot({ path: info.outputPath("observing-original.png"), animations: "disabled" });
         allowComplete = true;
-        const preview = page.getByRole("dialog", { name: "核对提示词优化" });
-        await expect(preview).toBeVisible();
-        await expect(input).toHaveValue(original);
-        expect(postCount).toBe(1); expect(queries).toBeGreaterThanOrEqual(3); expect(taskPosts).toHaveLength(0);
-        await expect(page.locator(".ant-modal")).not.toHaveClass(/ant-zoom-(?:appear|enter)/);
-        await page.screenshot({ path: info.outputPath("original-result-recovered.png"), animations: "disabled" });
-        await page.getByRole("button", { name: "确认应用", exact: true }).click();
+        await expect.poll(() => queries).toBeGreaterThanOrEqual(3);
         await expect(input).toHaveValue("仅把指定区域改为蓝色，保留 6 颗纽扣和原有文字。");
         expect(postCount).toBe(1); expect(taskPosts).toHaveLength(0);
     });

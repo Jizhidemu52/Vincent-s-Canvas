@@ -21,7 +21,7 @@ async function reference(page: Page) {
 
 async function compiler(page: Page) {
     const submissions: any[] = [];
-    await page.route("**/api/prompt-compilations", route => {
+    await page.route("**/api/prompt-compilations/polish", route => {
         const input = route.request().postDataJSON();
         submissions.push(input);
         return route.fulfill({ json: { compilation: { id: compilationId, requestId: input.requestId, status: "success", prompt: optimized, optimized: true } } });
@@ -42,21 +42,16 @@ for (const mode of [
         await prompt.fill("蓝色亚麻连衣裙，保留参考图材质");
         await reference(page);
         await page.getByRole("button", { name: "一键优化提示词", exact: true }).click();
-        const preview = page.getByRole("dialog", { name: "核对提示词优化", exact: true });
-        await expect(preview.locator("pre").nth(1)).toHaveText(optimized);
-        await expect(prompt).toHaveValue("蓝色亚麻连衣裙，保留参考图材质");
         expect(api.submissions).toHaveLength(0);
-        await preview.getByRole("button", { name: "确认应用", exact: true }).click();
-        await expect(preview).toBeHidden();
         await expect(prompt).toHaveValue(optimized);
         expect(compilations).toHaveLength(1);
-        expect(compilations[0]).toMatchObject({ toolKey: "image-edit", modelConfigId: model.id, promptInput: { scene: "free-optimize", mode: "edit" } });
-        expect(compilations[0].sourceUrls).toHaveLength(1);
+        expect(compilations[0]).toEqual({ requestId: expect.any(String), text: "蓝色亚麻连衣裙，保留参考图材质" });
         expect(api.submissions).toHaveLength(0);
         await page.getByRole("button", { name: "开始编辑", exact: true }).click();
         await expect(page.getByRole("button", { name: "放入画布", exact: true })).toBeVisible();
         expect(api.submissions).toHaveLength(1);
-        expect(api.submissions[0]).toMatchObject({ operationType: "inpaint", toolKey: "image-edit", modelConfigId: model.id, promptInput: { mode: "edit", compilationId }, sourceUrls: compilations[0].sourceUrls });
+        expect(api.submissions[0]).toMatchObject({ operationType: "inpaint", toolKey: "image-edit", modelConfigId: model.id });
+        expect(api.submissions[0].sourceUrls).toHaveLength(1);
         await expect.poll(() => page.getByRole("img", { name: "生成结果 1", exact: true }).evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true);
         await page.screenshot({ path: info.outputPath("optimized-edit-result.png"), animations: "disabled" });
     });
@@ -88,12 +83,7 @@ test("changing the model after optimization invalidates the old compilation with
     await prompt.fill("蓝色亚麻连衣裙");
     await reference(page);
     await page.getByRole("button", { name: "一键优化提示词", exact: true }).click();
-    const preview = page.getByRole("dialog", { name: "核对提示词优化", exact: true });
-    await expect(preview.locator("pre").nth(1)).toHaveText(optimized);
-    await expect(prompt).toHaveValue("蓝色亚麻连衣裙");
     expect(api.submissions).toHaveLength(0);
-    await preview.getByRole("button", { name: "确认应用", exact: true }).click();
-    await expect(preview).toBeHidden();
     await expect(prompt).toHaveValue(optimized);
     await page.getByRole("button", { name: "切换生成图片模型", exact: true }).click();
     await page.getByRole("dialog", { name: /^切换生成图片模型/ }).getByRole("combobox", { name: "生成图片模型", exact: true }).click();
@@ -105,7 +95,8 @@ test("changing the model after optimization invalidates the old compilation with
     expect(compilations).toHaveLength(1);
     expect(api.submissions).toHaveLength(1);
     expect(api.submissions[0].modelConfigId).toBe("10000000-0000-4000-8000-000000000002");
-    expect(api.submissions[0]).toMatchObject({ operationType: "inpaint", toolKey: "image-edit", sourceUrls: compilations[0].sourceUrls });
+    expect(api.submissions[0]).toMatchObject({ operationType: "inpaint", toolKey: "image-edit" });
+    expect(api.submissions[0].sourceUrls).toHaveLength(1);
     expect(api.submissions[0].promptInput).toBeUndefined();
 });
 

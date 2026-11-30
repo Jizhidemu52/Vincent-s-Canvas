@@ -16,7 +16,7 @@ const compilationId = "20000000-0000-4000-8000-000000000100";
 async function setup(page: Page) {
     await page.route("**/api/models", route => route.fulfill({ json: { models: catalog, prices: [], tools: toolDefinitions.map(tool => ({ ...tool, enabled: true, modelConfigId: null, configurationVersion: 1 })) } }));
     const compilations: any[] = [];
-    await page.route("**/api/prompt-compilations", route => {
+    await page.route("**/api/prompt-compilations/polish", route => {
         const input = route.request().postDataJSON(); compilations.push(input);
         return route.fulfill({ json: { compilation: { id: compilationId, requestId: input.requestId, status: "success", prompt: optimized, optimized: true } } });
     });
@@ -96,22 +96,17 @@ for (const model of [flare, sunburst, mai]) {
                 submit = panel.getByRole("button", { name: /^生成(?:\s|$)/ });
             }
             await page.getByRole("button", { name: "一键优化提示词", exact: true }).click();
-            const preview = page.getByRole("dialog", { name: "核对提示词优化", exact: true });
-            await expect(preview.locator("pre").nth(1)).toHaveText(optimized);
-            await expect(prompt).toHaveValue("蓝色亚麻连衣裙，保留材质");
             expect(api.submissions).toHaveLength(0);
-            await preview.getByRole("button", { name: "确认应用", exact: true }).click();
-            await expect(preview).toBeHidden();
             await expect(prompt).toHaveValue(optimized);
             expect(compilations).toHaveLength(1);
-            expect(compilations[0]).toMatchObject({ modelConfigId: model.id, toolKey: editing ? "image-edit" : "canvas-image", promptInput: { mode: editing ? "edit" : "generate" } });
+            expect(compilations[0]).toEqual({ requestId: expect.any(String), text: "蓝色亚麻连衣裙，保留材质" });
             expect(api.submissions).toHaveLength(0);
             await submit.click();
             await expect.poll(() => api.submissions.length).toBe(1);
             if (canvasId) await expect.poll(() => api.document(canvasId!)?.nodes.some((node: any) => node.metadata?.status === "success" && node.metadata?.prompt === optimized)).toBe(true);
             else await expect(page.getByRole("button", { name: "放入画布", exact: true })).toBeVisible();
             expect(api.submissions).toHaveLength(1);
-            expect(api.submissions[0]).toMatchObject({ operationType: editing ? "inpaint" : "image_generation", toolKey: editing ? "image-edit" : "canvas-image", modelConfigId: model.id, promptInput: { compilationId }, sourceUrls: compilations[0].sourceUrls });
+            expect(api.submissions[0]).toMatchObject({ operationType: editing ? "inpaint" : "image_generation", toolKey: editing ? "image-edit" : "canvas-image", modelConfigId: model.id });
             expect(api.submissions[0].sourceUrls).toHaveLength(editing ? 1 : 0);
             if (model === mai) {
                 expect(api.submissions[0].parameters).not.toHaveProperty("quality");
@@ -138,12 +133,7 @@ test("edit model changes clear incompatible 4K options and old optimization IDs 
     await chooseAntSelect(settings.getByRole("combobox", { name: "输出格式", exact: true }), "WebP");
     await settings.getByRole("button", { name: "关闭模型设置", exact: true }).click();
     await page.getByRole("button", { name: "一键优化提示词", exact: true }).click();
-    const preview = page.getByRole("dialog", { name: "核对提示词优化", exact: true });
-    await expect(preview.locator("pre").nth(1)).toHaveText(optimized);
-    await expect(prompt).toHaveValue("保留轮廓的服装产品图");
     expect(api.submissions).toHaveLength(0);
-    await preview.getByRole("button", { name: "确认应用", exact: true }).click();
-    await expect(preview).toBeHidden();
     await expect(prompt).toHaveValue(optimized);
     settings = await openSettings(page);
     await selectStandalone(page, settings, mai);
@@ -205,16 +195,11 @@ test("canvas switches profiles without truncating references and restores text-o
     await page.locator('[data-usage-control="resolution"][data-usage-value="2k"]').click();
     await page.getByRole("button", { name: "返回创建面板", exact: true }).click();
     await panel.getByRole("button", { name: "一键优化提示词", exact: true }).click();
-    const preview = page.getByRole("dialog", { name: "核对提示词优化", exact: true });
-    await expect(preview.locator("pre").nth(1)).toHaveText(optimized);
-    await expect(prompt).toHaveValue("蓝色亚麻连衣裙");
     expect(api.submissions).toHaveLength(0);
-    await preview.getByRole("button", { name: "确认应用", exact: true }).click();
-    await expect(preview).toBeHidden();
     await expect(prompt).toHaveValue(optimized);
     await panel.getByRole("button", { name: /^生成(?:\s|$)/ }).click();
     await expect.poll(() => api.submissions.length).toBe(1);
-    expect(api.submissions[0]).toMatchObject({ modelConfigId: mai.id, promptInput: { compilationId }, parameters: { resolution: "2k" } });
+    expect(api.submissions[0]).toMatchObject({ modelConfigId: mai.id, parameters: { resolution: "2k" } });
     expect(api.submissions[0].parameters).not.toHaveProperty("quality");
     expect(compilations).toHaveLength(1);
 });

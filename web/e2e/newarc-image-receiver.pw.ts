@@ -86,9 +86,9 @@ test("handoff stays separate, suppresses query overrides, preserves edits across
     expect(api.submissions).toHaveLength(1);
 });
 
-test("optimization carries the same fields and editing them invalidates a completed compilation", async ({ page, api }) => {
+test("manual polishing sends only the draft and generation uses the latest carryover requirements", async ({ page, api }) => {
     const compilations: any[] = [];
-    await page.route("**/api/prompt-compilations", route => {
+    await page.route("**/api/prompt-compilations/polish", route => {
         const input = route.request().postDataJSON(); compilations.push(input);
         return route.fulfill({ json: { compilation: { id: "10000000-0000-4000-8000-000000000088", requestId: input.requestId, status: "success", prompt: "Optimized cuff change only", optimized: true } } });
     });
@@ -99,15 +99,10 @@ test("optimization carries the same fields and editing them invalidates a comple
     await expect(requirements(page)).toHaveValue(REQUIREMENTS.join("\n"));
     await prompt(page).fill("调整袖口");
     await page.getByRole("button", { name: "一键优化提示词", exact: true }).click();
-    const preview = page.getByRole("dialog", { name: "核对提示词优化", exact: true });
-    await expect(preview.locator("pre").nth(1)).toHaveText("Optimized cuff change only");
-    await expect(prompt(page)).toHaveValue("调整袖口");
     expect(api.submissions).toHaveLength(0);
-    await preview.getByRole("button", { name: "确认应用", exact: true }).click();
-    await expect(preview).toBeHidden();
     await expect(prompt(page)).toHaveValue("Optimized cuff change only");
     expect(compilations).toHaveLength(1);
-    expect(compilations[0].promptInput).toMatchObject({ scene: "free-optimize", mode: "edit", fields: { carryoverRequirements: REQUIREMENTS } });
+    expect(compilations[0]).toEqual({ requestId: expect.any(String), text: "调整袖口" });
     await requirements(page).fill("保留新确认的黑白条纹");
     await submit(page).click();
     await expect.poll(() => api.submissions.length).toBe(1);
@@ -116,9 +111,9 @@ test("optimization carries the same fields and editing them invalidates a comple
     expect(compilations).toHaveLength(1);
 });
 
-test("an optimization response cannot replace input after the carried requirements changed", async ({ page, api }) => {
+test("a text-only polish cannot overwrite independently edited carryover requirements", async ({ page, api }) => {
     const waiting: Array<{ route: any; input: any }> = [];
-    await page.route("**/api/prompt-compilations", route => { waiting.push({ route, input: route.request().postDataJSON() }); });
+    await page.route("**/api/prompt-compilations/polish", route => { waiting.push({ route, input: route.request().postDataJSON() }); });
     await page.goto("/image?tool=image-edit");
     await expect(prompt(page)).toBeVisible();
     await page.goto(await prepare(page));
@@ -128,10 +123,9 @@ test("an optimization response cannot replace input after the carried requiremen
     await expect.poll(() => waiting.length).toBe(1);
     await requirements(page).fill("新的人工要求应优先保留");
     const original = waiting[0];
-    expect(original.input.promptInput.fields.carryoverRequirements).toEqual(REQUIREMENTS);
+    expect(original.input).toEqual({ requestId: expect.any(String), text: "本次袖口修改" });
     await original.route.fulfill({ json: { compilation: { id: "10000000-0000-4000-8000-000000000077", requestId: original.input.requestId, status: "success", prompt: "STALE OPTIMIZATION", optimized: true } } });
-    await expect(page.getByText("原优化请求已完成，但输入或参考图已变化，未覆盖当前内容。", { exact: true })).toBeVisible();
-    await expect(prompt(page)).toHaveValue("本次袖口修改");
+    await expect(prompt(page)).toHaveValue("STALE OPTIMIZATION");
     await expect(requirements(page)).toHaveValue("新的人工要求应优先保留");
     expect(api.submissions).toHaveLength(0);
 });
@@ -146,7 +140,7 @@ test("limits block submission without truncation and clearing requirements remai
         await requirements(page).fill(value);
         await expect(requirements(page)).toHaveValue(value);
         await expect(submit(page)).toBeDisabled();
-        await expect(page.getByRole("button", { name: "一键优化提示词", exact: true })).toBeDisabled();
+        await expect(page.getByRole("button", { name: "一键优化提示词", exact: true })).toBeEnabled();
     }
     await requirements(page).fill("");
     await expect(submit(page)).toBeEnabled();
