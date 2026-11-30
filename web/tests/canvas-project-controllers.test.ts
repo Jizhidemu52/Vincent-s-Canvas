@@ -259,6 +259,7 @@ describe("page-private project hydration lifecycle", () => {
 
     function hydrationHarness(load: () => Promise<unknown>, overrides: Record<string, unknown> = {}) {
         const writes: Array<{ key: string; value: unknown }> = [];
+        const loaded = Promise.withResolvers<void>();
         const historyRef = { current: { past: [], future: [] } };
         const lastHistoryRef = { current: null };
         const scope: Record<string, unknown> = {
@@ -276,11 +277,15 @@ describe("page-private project hydration lifecycle", () => {
             message: { error: (value: unknown) => writes.push({ key: "error", value }), warning: (value: unknown) => writes.push({ key: "warning", value }) },
             navigate: (value: unknown) => writes.push({ key: "navigate", value }),
         };
-        for (const key of ["setProjectLoaded", "setQuickGeneratePosition", "setStreamedTextById", "setRunningNodeId", "setQuickGenerateRunning", "setNodes", "setQuickGenerateOpen", "setConnections", "setGroups", "setChatSessions", "setActiveChatId", "setBackgroundMode", "setShowImageInfo", "setViewport", "setSelectedNodeIds", "setHistoryState"]) scope[key] = (value: unknown) => writes.push({ key, value });
+        for (const key of ["setQuickGeneratePosition", "setStreamedTextById", "setRunningNodeId", "setQuickGenerateRunning", "setNodes", "setQuickGenerateOpen", "setConnections", "setGroups", "setChatSessions", "setActiveChatId", "setBackgroundMode", "setShowImageInfo", "setViewport", "setSelectedNodeIds", "setHistoryState"]) scope[key] = (value: unknown) => writes.push({ key, value });
+        scope.setProjectLoaded = (value: boolean) => {
+            writes.push({ key: "setProjectLoaded", value });
+            if (value) loaded.resolve();
+        };
         scope.setTryoutKit=(value:unknown)=>writes.push({key:"setTryoutKit",value});
         Object.assign(scope, overrides);
         const run = new Function(...Object.keys(scope), code)(...Object.values(scope));
-        return { run, writes, historyRef, lastHistoryRef };
+        return { run, loaded: loaded.promise, writes, historyRef, lastHistoryRef };
     }
 
     const project = () => ({ id: "project", nodes: [{ id: "original", type: CanvasNodeType.Image, title: "Original", position: { x: 1, y: 2 }, width: 100, height: 80, metadata: { content: "blob:original", storageKey: "image:original", status: "success" } }],
@@ -303,7 +308,7 @@ describe("page-private project hydration lifecycle", () => {
         const original = project();
         const state = hydrationHarness(async () => original);
         state.run();
-        await nextTurn();
+        await state.loaded;
         expect(state.writes.find(write => write.key === "setNodes")?.value).toBe(original.nodes);
         expect(state.writes.find(write => write.key === "setViewport")?.value).toBe(original.viewport);
         expect(state.lastHistoryRef.current).toMatchObject({ nodes: original.nodes, connections: original.connections });
@@ -318,7 +323,7 @@ describe("page-private project hydration lifecycle", () => {
         await nextTurn();
         expect(state.writes.some(write => write.key === "setNodes")).toBe(false);
         renewal.resolve(true);
-        await nextTurn();
+        await state.loaded;
         expect(state.writes.find(write => write.key === "setNodes")?.value).toBe(original.nodes);
     });
 
