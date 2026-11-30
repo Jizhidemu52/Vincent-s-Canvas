@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 
 
 MIRRORS = {
-    "ubuntu": "https://archive.ubuntu.com/ubuntu/",
+    "ubuntu": "https://mirrors.mit.edu/ubuntu/",
     "ubuntu-ports": "https://mirrors.mit.edu/ubuntu-ports/",
 }
 ORIGINS = {
@@ -21,6 +21,7 @@ ORIGINS = {
     "ports.ubuntu.com": "ubuntu-ports",
 }
 APT_CONFIG = """// Disposable GitHub-hosted runner only; keep APT signature verification enabled.
+Acquire::Languages "none";
 Acquire::Retries "0";
 Acquire::http::Timeout "30";
 Acquire::https::Timeout "30";

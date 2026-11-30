@@ -215,7 +215,7 @@ class UbuntuMirrorFixtures(unittest.TestCase):
                     return subprocess.CompletedProcess(argv, 0, EFFECTIVE_CONFIG, "")
                 self.assertEqual(argv, ["apt-get", "update", "--error-on=any"])
                 self.assertEqual(kwargs, {"check": True, "timeout": 240})
-                self.assertIn("https://archive.ubuntu.com/ubuntu/", ubuntu.read_text())
+                self.assertIn(apt.MIRRORS["ubuntu"], ubuntu.read_text())
                 self.assertIn("Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg", ubuntu.read_text())
                 self.assertEqual(config.read_bytes(), apt.APT_CONFIG.encode())
                 if update_error:
@@ -254,6 +254,7 @@ class UbuntuMirrorFixtures(unittest.TestCase):
         self.run_fixture_main(conflicting_config=True)
 
     def test_download_config_is_bounded_and_does_not_disable_authentication(self):
+        self.assertIn('Acquire::Languages "none";', apt.APT_CONFIG)
         self.assertIn('Acquire::Retries "0";', apt.APT_CONFIG)
         self.assertIn('Acquire::http::Timeout "30";', apt.APT_CONFIG)
         self.assertIn('Acquire::https::Timeout "30";', apt.APT_CONFIG)
