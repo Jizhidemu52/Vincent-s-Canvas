@@ -2548,15 +2548,20 @@ function WirelessCanvasPage({ sessionFlushRef, sessionRecoveryRef, writable }: {
         [flushPendingHistory, message, importFiles, getCanvasCenter, projectId],
     );
 
+    const insertCenter = useCallback(() => {
+        const rect = containerRef.current?.getBoundingClientRect();
+        return screenToCanvas((rect?.left || 0) + size.width / 2, (rect?.top || 0) + size.height / 2);
+    }, [screenToCanvas, size.height, size.width]);
+
     const pasteAssistantImage = useCallback(
         (file: File) => {
-            const position = screenToCanvas((containerRef.current?.getBoundingClientRect().left || 0) + size.width / 2, (containerRef.current?.getBoundingClientRect().top || 0) + size.height / 2);
+            const position = insertCenter();
             void runLocalImageOperation("assistant-clipboard-paste", "粘贴", async (signal) => {
                 await createImageFileNode(file, position, signal);
                 message.success(uiText("已从剪切板添加图片"));
             });
         },
-        [createImageFileNode, message, runLocalImageOperation, screenToCanvas, size.height, size.width],
+        [createImageFileNode, message, runLocalImageOperation, insertCenter],
     );
 
     const conversationRuntime = useMemo(() => ({
@@ -2664,10 +2669,6 @@ function WirelessCanvasPage({ sessionFlushRef, sessionRecoveryRef, writable }: {
         : new Set<string>(), [contextMenu, selectedNodeIds]);
     const contextMenuImageCount = useMemo(() => canvasImageExportSelection(nodes, Array.from(contextMenuNodeIds)).length, [nodes, contextMenuNodeIds]);
 
-    const insertCenter = useCallback(() => {
-        const rect=containerRef.current?.getBoundingClientRect();
-        return screenToCanvas((rect?.left||0)+size.width/2,(rect?.top||0)+size.height/2);
-    },[screenToCanvas,size.height,size.width]);
     const insertMedia = useCallback(async (load:(center:()=>Position)=>Promise<CanvasNodeData>)=>{
         const owner=useUserStore.getState().user?.id;
         const node=await load(insertCenter);
@@ -2680,7 +2681,7 @@ function WirelessCanvasPage({ sessionFlushRef, sessionRecoveryRef, writable }: {
 
     const insertAssistantText = useCallback(
         (text: string) => {
-            const center = screenToCanvas((containerRef.current?.getBoundingClientRect().left || 0) + size.width / 2, (containerRef.current?.getBoundingClientRect().top || 0) + size.height / 2);
+            const center = insertCenter();
             const node = {
                 ...createCanvasNode(CanvasNodeType.Text, center, { content: text, status: NODE_STATUS_SUCCESS }),
                 title: text.slice(0, 32) || "Assistant Text",
@@ -2690,7 +2691,7 @@ function WirelessCanvasPage({ sessionFlushRef, sessionRecoveryRef, writable }: {
             setSelectedNodeIds(new Set([node.id]));
             setSelectedConnectionId(null);
         },
-        [screenToCanvas, size.height, size.width],
+        [insertCenter],
     );
 
     const handleAssetInsert = useCallback(
