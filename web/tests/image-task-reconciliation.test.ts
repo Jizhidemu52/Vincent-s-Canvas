@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
-import { findPendingImageTask, updateImageResultForRecord, type PendingImage } from "../src/pages/image/image-pending";
+import { imageSubmissionPause, imageInvestigationMessage, findPendingImageTask, updateImageResultForRecord, type PendingImage } from "../src/pages/image/image-pending";
 import { classifyTaskRecovery, submissionInvestigationMessage } from "../src/services/api/task-result-reconciliation";
 import { generationErrorDiagnostic } from "../src/lib/generation-feedback";
 import { completedTaskDurationMs } from "../src/lib/completed-task-duration";
@@ -41,7 +41,7 @@ function harness(options: { task?: QueuedTask | null; results?: any[]; records?:
         workbenchSubmissions: { acquire: () => () => {} }, setRunning() {}, setStartedAt() {}, setActiveTaskId() {},
         returnToCurrentTask() {},
         useUserStore: { getState: () => ({ user: { id: owner } }) },
-        findPendingImageTask, updateImageResultForRecord, classifyTaskRecovery, submissionInvestigationMessage, generationErrorDiagnostic, completedTaskDurationMs,
+        imageSubmissionPause, imageInvestigationMessage, findPendingImageTask, updateImageResultForRecord, classifyTaskRecovery, submissionInvestigationMessage, generationErrorDiagnostic, completedTaskDurationMs,
         QueuedTaskFailedError, QueuedTaskPausedError, DEFAULT_WORKBENCH_TASK,
         async getQueuedTask(id: string, signal: AbortSignal) { signal.throwIfAborted(); calls.push(`GET ${id}`); return currentTask; },
         async getQueuedTaskByRequestId(id: string, signal: AbortSignal) { signal.throwIfAborted(); calls.push(`GET request:${id}`); return currentTask; },

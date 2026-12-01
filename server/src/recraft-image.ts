@@ -62,18 +62,26 @@ export async function downloadRecraftResult(action: RecraftAction, image: Recraf
   return { bytes, mimeType: "image/png" };
 }
 
-export async function runRecraftImage(action: RecraftAction, source: { bytes: Uint8Array; mimeType: string }, beforeSubmit: () => Promise<void>, token = process.env.RECRAFT_API_TOKEN,
+export async function runRecraftImage(action: RecraftAction, source: { bytes: Uint8Array; mimeType: string; providerImageUrl?: string }, beforeSubmit: () => Promise<void>, token = process.env.RECRAFT_API_TOKEN,
   saveReceipt?: (image: RecraftResult) => Promise<void>, submit = fetchProviderSubmission) {
   if (!token?.trim()) throw new Error("服务端尚未配置 Recraft API 密钥");
   await validateRecraftSource(action, source);
-  const body = new FormData();
-  body.set("file", new Blob([Buffer.from(source.bytes)], { type: source.mimeType }), "original." + source.mimeType.split("/")[1]);
-  body.set("response_format", "url");
-  if (action === "vectorize") body.set("version", "v1_pro");
-  else body.set("image_format", "png");
+  const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+  const options: Record<string,string> = action === "vectorize" ? { version: "v1_pro" } : { image_format: "png" };
+  let body: FormData | string;
+  if (source.providerImageUrl) {
+    headers["Content-Type"] = "application/json";
+    body = JSON.stringify({ image_url: source.providerImageUrl, response_format: "url", ...options });
+  } else {
+    const form = new FormData();
+    form.set("file", new Blob([Buffer.from(source.bytes)], { type: source.mimeType }), "original." + source.mimeType.split("/")[1]);
+    form.set("response_format", "url");
+    for (const [key,value] of Object.entries(options)) form.set(key, value);
+    body = form;
+  }
   await beforeSubmit();
   const response = await submit(`https://external.api.recraft.ai/v1/images/${recraftTools[action].endpoint}`, {
-    method: "POST", headers: { Authorization: `Bearer ${token}` }, body, redirect: "error", signal: AbortSignal.timeout(180_000),
+    method: "POST", headers, body, redirect: "error", signal: AbortSignal.timeout(180_000),
   });
   if (!response.ok) {
     await response.body?.cancel().catch(() => {});

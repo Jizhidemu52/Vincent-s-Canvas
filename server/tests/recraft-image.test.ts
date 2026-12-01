@@ -39,6 +39,19 @@ test("vectorize submits exactly one Pro request and preserves SVG bytes", async 
   } finally { fetchMock.mockRestore(); }
 });
 
+test.each(["remove-background", "hd-upscale", "vectorize"] as const)("sends only the scoped input URL for %s", async (action) => {
+  const providerImageUrl = "https://company.example/api/provider-images/scoped/image";
+  let calls = 0;
+  await expect(runRecraftImage(action, { ...source, providerImageUrl }, async () => {}, "fixture", undefined, async (_url, init) => {
+    calls++;
+    expect(new Headers(init.headers).get("content-type")).toBe("application/json");
+    expect(JSON.parse(String(init.body))).toEqual({ image_url: providerImageUrl, response_format: "url",
+      ...(action === "vectorize" ? { version: "v1_pro" } : { image_format: "png" }) });
+    return new Response(null, { status: 429 });
+  })).rejects.toThrow("HTTP 429");
+  expect(calls).toBe(1);
+});
+
 test("only verified generated SVG is delivered inline and SVG uploads remain blocked", async () => {
   expect(() => assertRecraftVector(svg)).not.toThrow();
   for (const tag of ['<script/>', '<image href="https://example.com/img.png"/>', '<path onload="run()"/>']) {

@@ -35,6 +35,7 @@ const schema = z.object({
     WECOM_SECRET: z.string().optional(),
     WECOM_CALLBACK_URL: z.string().url().optional().or(z.literal("")),
     PROVIDER_ENCRYPTION_KEY: z.string().optional(),
+    RECRAFT_ALLOW_HTTP_INPUT_URL: z.enum(["true", "false"]).optional(),
     PROVIDER_IMAGE_PUBLIC_ORIGIN: z.string().optional(),
     APIMART_IMAGE_WEBHOOK_ORIGIN: z.string().optional(),
     WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(100).default(10),
