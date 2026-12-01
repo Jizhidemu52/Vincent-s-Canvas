@@ -152,7 +152,7 @@ for (const delivery of ["accepted", "lost-response"] as const) {
         const input = page.getByRole("textbox", { name: "原始提示词" });
         await page.getByRole("button", { name: "一键优化提示词", exact: true }).click();
         await expect.poll(() => queries).toBeGreaterThan(0);
-        await expect(page.getByRole("button", { name: "一键优化提示词" })).toHaveClass(/ant-btn-loading/);
+        await expect(page.getByRole("button", { name: "正在优化提示词…" })).toHaveClass(/ant-btn-loading/);
         await page.screenshot({ path: info.outputPath("observing-original.png"), animations: "disabled" });
         allowComplete = true;
         await expect.poll(() => queries).toBeGreaterThanOrEqual(3);
