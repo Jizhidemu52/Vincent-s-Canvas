@@ -69,7 +69,7 @@ import { refreshImageLogDuration } from "./image-log-duration";
 import { imageLogMatchesTool, partitionImageLogs } from "./image-log-scope";
 import { getQueuedTask, getQueuedTaskByRequestId, recoverQueuedTask, waitForTasks, QueuedTaskFailedError, QueuedTaskPausedError, QueuedTaskSubmissionUncertainError } from "@/services/api/generation-tasks";
 import { TaskObservationStoppedError } from "@/services/api/task-observation";
-import { findPendingImageTask, pendingImagesForWorkspace, snapshotImageRequest, updateImageResultForRecord, type PendingImage, type ImageRequestSnapshot } from "./image-pending";
+import { imageInvestigationMessage, imageSubmissionPause, observesPendingImage, findPendingImageTask, pendingImagesForWorkspace, snapshotImageRequest, updateImageResultForRecord, type PendingImage, type ImageRequestSnapshot } from "./image-pending";
 import { classifyTaskRecovery, submissionInvestigationMessage, watchTaskReconciliation } from "@/services/api/task-result-reconciliation";
 import { restoreGenerationDraft } from "@/services/api/generation-history";
 import { ImageLogThumbnail } from "@/components/image-log-thumbnail";
@@ -482,7 +482,7 @@ function ImageGenerationWorkspace({ creativePreset, historyTool }: { creativePre
             // must not replace a task or preview the user has started meanwhile.
             if (records.length && restoreRevision === pendingRestoreRevision.current && !activeSubmissionRef.current && !resultViewPinnedRef.current) {
                 restoredInitialResultRef.current = true;
-                setResults(records.map(record => ({ id: record.id, status: "paused", error: record.recovery === "investigate" ? submissionInvestigationMessage : record.stopped ? "已停止本页查询；可手动刷新原任务状态。" : "已找回原任务，正在核对已有结果，不会重新生成", recovery: record, snapshot: record.snapshot, origin: { tool: record.tool, workspaceId: record.workspaceId } })));
+                setResults(records.map(record => ({ id: record.id, status: "paused", error: record.recovery === "investigate" ? imageInvestigationMessage(record, submissionInvestigationMessage) : record.stopped ? "已停止本页查询；可手动刷新原任务状态。" : "已找回原任务，正在核对已有结果，不会重新生成", recovery: record, snapshot: record.snapshot, origin: { tool: record.tool, workspaceId: record.workspaceId } })));
             }
             setPendingReady(true);
         }).catch(error => { if (active && mountedRef.current) setPendingReadError(uiText("在途记录读取失败：{value1}", { value1: error instanceof Error ? error.message : "浏览器存储不可用" })); });
@@ -1161,11 +1161,12 @@ function ImageGenerationWorkspace({ creativePreset, historyTool }: { creativePre
             const uncertain = submissionStarted && !(error instanceof QueuedTaskFailedError) && (Boolean(record.taskId) || error instanceof QueuedTaskSubmissionUncertainError || controller.signal.aborted || error instanceof TaskObservationStoppedError || error instanceof QueuedTaskPausedError);
             if (!uncertain && submissionStarted) await removePending(record);
             if (uncertain) {
+                if (error instanceof QueuedTaskPausedError) record.submissionPause = imageSubmissionPause(error.task);
                 record.recovery = error instanceof QueuedTaskPausedError ? error.recovery : "observe";
                 record.stopped = record.stopped || manuallyStoppedIds.current.has(record.id) || observationStopRequested.current;
                 await persistPending(record);
             }
-            if (mountedRef.current) setResults((value) => updateResultAt(value, index, { status: uncertain ? "paused" : "failed", reviewTaskId: error instanceof QueuedTaskFailedError && error.task.pausedKind === "needs_review" ? error.taskId : undefined, error: record.recovery === "investigate" ? submissionInvestigationMessage : controller.signal.aborted ? "已停止本页查询；服务端任务可能继续，可查询原任务。" : error instanceof Error ? error.message : "生成失败", diagnostic: record.diagnostic, taskId, requestId, recovery: uncertain ? record : undefined, snapshot }));
+            if (mountedRef.current) setResults((value) => updateResultAt(value, index, { status: uncertain ? "paused" : "failed", reviewTaskId: error instanceof QueuedTaskFailedError && error.task.pausedKind === "needs_review" ? error.taskId : undefined, error: record.recovery === "investigate" ? imageInvestigationMessage(record, submissionInvestigationMessage) : controller.signal.aborted ? "已停止本页查询；服务端任务可能继续，可查询原任务。" : error instanceof Error ? error.message : "生成失败", diagnostic: record.diagnostic, taskId, requestId, recovery: uncertain ? record : undefined, snapshot }));
             throw error;
         } finally { observationControllers.current.delete(controller); }
     };
@@ -1209,10 +1210,10 @@ function ImageGenerationWorkspace({ creativePreset, historyTool }: { creativePre
                     const diagnostic = terminal ? generationErrorDiagnostic(error) : record.diagnostic || generationErrorDiagnostic(error);
                     if (terminal) await removePending(record);
                     else {
-                        record = { ...record, diagnostic, recovery: error instanceof QueuedTaskPausedError ? error.recovery : "observe", stopped: record.stopped || manuallyStoppedIds.current.has(record.id) || observationStopRequested.current };
+                        record = { ...record, diagnostic, submissionPause: error instanceof QueuedTaskPausedError ? imageSubmissionPause(error.task) : record.submissionPause, recovery: error instanceof QueuedTaskPausedError ? error.recovery : "observe", stopped: record.stopped || manuallyStoppedIds.current.has(record.id) || observationStopRequested.current };
                         await persistPending(record);
                     }
-                    if (mountedRef.current) setResults(value => updateImageResultForRecord(value, record, { status: terminal ? "failed" : "paused", reviewTaskId: terminal && error.task.pausedKind === "needs_review" ? error.taskId : undefined, error: terminal ? error.message : record.recovery === "investigate" ? submissionInvestigationMessage : controller.signal.aborted ? "已停止本页查询；可手动刷新原任务状态。" : error instanceof Error ? error.message : "原任务查询暂不可用", diagnostic, taskId: record.taskId, requestId: `${record.requestId}:0`, recovery: terminal ? undefined : record, snapshot: record.snapshot }));
+                    if (mountedRef.current) setResults(value => updateImageResultForRecord(value, record, { status: terminal ? "failed" : "paused", reviewTaskId: terminal && error.task.pausedKind === "needs_review" ? error.taskId : undefined, error: terminal ? error.message : record.recovery === "investigate" ? imageInvestigationMessage(record, submissionInvestigationMessage) : controller.signal.aborted ? "已停止本页查询；可手动刷新原任务状态。" : error instanceof Error ? error.message : "原任务查询暂不可用", diagnostic, taskId: record.taskId, requestId: `${record.requestId}:0`, recovery: terminal ? undefined : record, snapshot: record.snapshot }));
                 } finally { observationControllers.current.delete(controller); }
             }));
         } finally { release(); activeSubmissionRef.current = false; if (mountedRef.current) setRunning(false); }
@@ -1272,31 +1273,31 @@ function ImageGenerationWorkspace({ creativePreset, historyTool }: { creativePre
                 return;
             }
             const recovery = classifyTaskRecovery(task);
-            record = { ...record, recovery: recovery === "terminal" ? "investigate" : recovery };
+            record = { ...record, submissionPause: imageSubmissionPause(task), recovery: recovery === "terminal" ? "investigate" : recovery };
             // Saving the discovered identity may rebuild the watch; do it only
             // after terminal results have been committed, never mid-import.
-            if (record.taskId !== original.taskId || record.recovery !== original.recovery) await persistPending(record);
+            if (record.taskId !== original.taskId || record.recovery !== original.recovery || record.submissionPause !== original.submissionPause) await persistPending(record);
             assertCurrent();
-            const error = record.recovery === "investigate" ? submissionInvestigationMessage : record.recovery === "resume" ? "原任务的上游查询已暂停；可明确恢复查询，不会重新生成。" : "原任务仍在处理中，完成后会自动取回结果；也可刷新状态。";
+            const error = record.recovery === "investigate" ? imageInvestigationMessage(record, submissionInvestigationMessage) : record.recovery === "resume" ? "原任务的上游查询已暂停；可明确恢复查询，不会重新生成。" : "原任务仍在处理中，完成后会自动取回结果；也可刷新状态。";
             setResults(value => updateImageResultForRecord(value, record, { status: "paused", recovery: record, error, diagnostic: record.diagnostic || task.failureReason || undefined, taskId: task.id, requestId: task.requestId, snapshot: record.snapshot }));
         } catch (error) {
             if (signal.aborted || !mountedRef.current || activeSubmissionRef.current || manuallyStoppedIds.current.has(record.id) || useUserStore.getState().user?.id !== record.ownerId) return;
-            setResults(value => updateImageResultForRecord(value, record, { status: "paused", recovery: record, error: record.recovery === "investigate" ? submissionInvestigationMessage : error instanceof Error ? error.message : "暂时无法核对原任务，稍后将自动刷新", diagnostic: record.diagnostic || generationErrorDiagnostic(error), taskId: record.taskId, requestId: `${record.requestId}:0`, snapshot: record.snapshot }));
+            setResults(value => updateImageResultForRecord(value, record, { status: "paused", recovery: record, error: record.recovery === "investigate" ? imageInvestigationMessage(record, submissionInvestigationMessage) : error instanceof Error ? error.message : "暂时无法核对原任务，稍后将自动刷新", diagnostic: record.diagnostic || generationErrorDiagnostic(error), taskId: record.taskId, requestId: `${record.requestId}:0`, snapshot: record.snapshot }));
         }
     };
 
-    const reconciliationKey = pendingImages.filter(record => !record.stopped).map(record => `${record.id}:${record.taskId || ""}`).sort().join("|");
+    const reconciliationKey = pendingImages.filter(observesPendingImage).map(record => `${record.id}:${record.taskId || ""}`).sort().join("|");
     useEffect(() => {
         if (running || !reconciliationKey || user?.status !== "active") return;
         const controller = new AbortController();
         observationControllers.current.add(controller);
-        const records = latestPendingImages.current.filter(record => !record.stopped);
+        const records = latestPendingImages.current.filter(observesPendingImage);
         void watchTaskReconciliation({
             taskIds: records.flatMap(record => record.taskId ? [record.taskId] : []),
             signal: controller.signal,
             reconcile: async () => {
                 if (activeSubmissionRef.current) return;
-                await Promise.allSettled(latestPendingImages.current.filter(record => !record.stopped && !removedPendingIds.current.has(record.id)).map(record => reconcilePendingImage(record, controller.signal)));
+                await Promise.allSettled(latestPendingImages.current.filter(record => observesPendingImage(record) && !removedPendingIds.current.has(record.id)).map(record => reconcilePendingImage(record, controller.signal)));
             },
         }).catch(() => { /* A disposed view or changed employee cannot keep observing. */ });
         return () => { controller.abort(); observationControllers.current.delete(controller); };
@@ -1312,7 +1313,7 @@ function ImageGenerationWorkspace({ creativePreset, historyTool }: { creativePre
         }
         for (const controller of observationControllers.current) controller.abort();
         setPendingImages(records);
-        setResults(value => value.map(result => result.recovery ? { ...result, recovery: { ...result.recovery, stopped: true }, error: result.recovery.recovery === "investigate" ? submissionInvestigationMessage : "已停止本页查询；可手动刷新原任务状态。" } : result));
+        setResults(value => value.map(result => result.recovery ? { ...result, recovery: { ...result.recovery, stopped: true }, error: result.recovery.recovery === "investigate" ? imageInvestigationMessage(result.recovery, submissionInvestigationMessage) : "已停止本页查询；可手动刷新原任务状态。" } : result));
         void Promise.all(records.map(persistPending)).catch(error => message.warning(displayNotice(error instanceof Error ? error.message : "停止状态保存失败")));
     };
 
@@ -1354,7 +1355,7 @@ function ImageGenerationWorkspace({ creativePreset, historyTool }: { creativePre
         setLogsOpen(true);
     };
     const newImageTaskButton = standaloneImageTool && <Button icon={<Plus className="size-4" />} aria-label={uiText("新建任务，继续创作")} loading={workbenchTask.creating} disabled={!workbenchTask.ready || workbenchTask.creating} onClick={() => void createTask()}>{uiText("新建任务")}</Button>;
-    const recoveryControls = running ? <Button block onClick={stopPendingQueries}>{uiText("停止本页查询（不取消服务端任务）")}</Button> : pendingImages.length ? <><Button block onClick={() => void resumePendingImages(pendingImages)}>{pendingStatusCount ? <>{uiText("刷新进度（")}{pendingStatusCount}）</> : uiText("重试保存")}</Button>{pendingImages.some(record => !record.stopped) && <Button block onClick={stopPendingQueries}>{uiText("停止自动刷新")}</Button>}</> : null;
+    const recoveryControls = running ? <Button block onClick={stopPendingQueries}>{uiText("停止本页查询（不取消服务端任务）")}</Button> : pendingImages.length ? <><Button block onClick={() => void resumePendingImages(pendingImages)}>{pendingStatusCount ? <>{uiText("刷新进度（")}{pendingStatusCount}）</> : uiText("重试保存")}</Button>{pendingImages.some(observesPendingImage) && <Button block onClick={stopPendingQueries}>{uiText("停止自动刷新")}</Button>}</> : null;
     return (
         <div className="wb-page image-workbench generation-workbench flex h-full flex-col overflow-hidden" style={{ "--generation-submit-height": `${submitToolbarHeight}px` } as CSSProperties}>
             <MobileWorkbenchSwitch pane={mobilePane} onChange={setMobilePane} />
@@ -1464,7 +1465,7 @@ function ImageGenerationWorkspace({ creativePreset, historyTool }: { creativePre
                                 {incompleteCreativePrompt ? <div className="mt-1" role="status">{uiText("请把「")}{display(CREATIVE_REQUIREMENT_PLACEHOLDER)}{uiText("」替换成你的设计要求。")}</div> : null}
                                 {!draftReady || readingReferences || optimizingPrompt || (!quickTool && !model) || (requiresPrompt && !prompt.trim()) || invalidBlendReferences || !user || user.status !== "active" ? <div role="status">{!draftReady ? uiText("正在恢复草稿…") : readingReferences ? uiText("正在读取参考图，请稍候") : optimizingPrompt ? uiText("正在优化提示词，请稍候") : !quickTool && !model ? uiText("还差：选择模型") : requiresPrompt && !prompt.trim() ? uiText("还差：填写提示词") : invalidBlendReferences ? uiText("还差：添加 2–4 张参考图") : uiText("当前设计师账号不可用")}</div> : null}
                                 {running ? <div role="status">{uiText(quickTool ? "当前图片正在处理，原图不会覆盖；可新建独立任务继续创作。" : "当前任务继续处理；可新建独立任务，无需等待。")}</div> : null}
-                                {quickTool && !running && pendingStatusCount > 0 ? <div role="status">{uiText("暂时无法获取进度，请先刷新原任务进度")}</div> : null}
+                                {quickTool && !running && pendingStatusCount > 0 ? <div role="status">{uiText(pendingImages.every(record => record.submissionPause) ? "已有任务暂停，可新建任务继续工作" : "暂时无法获取进度，请先刷新原任务进度")}</div> : null}
                                 {!pendingReady && !pendingReadError ? <div role="status">{uiText("正在核对原任务记录…")}</div> : null}
                                 {pendingReadError ? <div role="alert" className="mt-1 text-destructive">
                                     <p>{display(pendingReadError)}</p><p>{uiText("原记录已保留；读取成功前不能提交或关闭此任务。")}</p>
@@ -1705,7 +1706,7 @@ function FailedImageCard({ error, diagnostic, reviewTaskId, recovery, taskId, re
     return (
         <div className="overflow-hidden rounded-lg border border-red-200 bg-red-50 dark:border-red-950 dark:bg-red-950/20">
             <div className="flex aspect-square flex-col items-center justify-center gap-3 p-5 text-center">
-                <div className="text-sm font-medium text-red-600 dark:text-red-300">{reviewTaskId ? uiText("需要管理员协助") : postprocessFailure ? uiText("图片保存失败") : recovery ? uiText("暂未完成") : uiText("生成失败")}</div>
+                <div className="text-sm font-medium text-red-600 dark:text-red-300">{reviewTaskId ? uiText("需要管理员协助") : postprocessFailure ? uiText("图片保存失败") : recovery?.submissionPause ? uiText("已暂停，待核查") : recovery ? uiText("暂未完成") : uiText("生成失败")}</div>
                 <GenerationDiagnostic error={error} reviewTaskId={reviewTaskId} details={mergeGenerationDiagnostics(diagnostic, taskId ? `taskId: ${taskId}` : "", requestId ? `requestId: ${requestId}` : "")} />
                 {!postprocessFailure && recovery && !recovery.stopped && recovery.recovery !== "investigate" && <GenerationTaskCancel taskId={taskId} />}
             </div>

@@ -72,7 +72,7 @@ function submissionError(message: string, details: { code: string; phase: string
  * Explicit proxy/NO_PROXY environment settings are respected; redirects and
  * fallback from a failing configured proxy to direct access are not allowed.
  */
-export async function fetchProviderSubmission(url: string | URL, init: RequestInit): Promise<Response> {
+export async function fetchProviderSubmission(url: string | URL, init: RequestInit, timingTaskId?: string): Promise<Response> {
   const address = new URL(url);
   const headers = new Headers(init.headers);
   if (headers.has("expect")) throw new Error("Expect header is not supported for provider submissions");
@@ -89,10 +89,20 @@ export async function fetchProviderSubmission(url: string | URL, init: RequestIn
   const bytes = await request.arrayBuffer();
   if (init.signal?.aborted) throw init.signal.reason;
   const child = Bun.spawn([node, fileURLToPath(new URL("./provider-submission-worker.mjs", import.meta.url))], {
-    stdin: new Blob([JSON.stringify({ url: address.toString(), method: request.method, headers: Object.fromEntries(request.headers), body: Buffer.from(bytes).toString("base64") })]),
-    stdout: "pipe", stderr: "ignore", env: { ...process.env },
+    stdin: new Blob([JSON.stringify({ url: address.toString(), method: request.method, headers: Object.fromEntries(request.headers), body: Buffer.from(bytes).toString("base64"), measureStages: Boolean(timingTaskId) })]),
+    stdout: "pipe", stderr: timingTaskId ? "pipe" : "ignore", env: { ...process.env },
   });
+  const started = performance.now();
   const exited = child.exited;
+  if (timingTaskId && child.stderr instanceof ReadableStream) void new Response(child.stderr).text().then(async output => {
+    const stages = output.split("\n").flatMap(line => {
+      const match = /^([12]) (connect|upload|flushed|response|received) (\d{1,9})$/.exec(line);
+      return match ? [{ attempt: Number(match[1]), stage: match[2], elapsedMs: Number(match[3]) }] : [];
+    });
+    const exitCode = await exited;
+    console.info(JSON.stringify({ event: "worker.provider_transport_timing", taskId: timingTaskId, stages,
+      elapsedMs: Math.round(performance.now() - started), exitCode, aborted: Boolean(init.signal?.aborted) }));
+  }).catch(() => undefined);
   const reader = child.stdout.getReader();
   const abort = () => { child.kill(); void reader.cancel(init.signal?.reason).catch(() => {}); };
   const cleanup = () => init.signal?.removeEventListener("abort", abort);

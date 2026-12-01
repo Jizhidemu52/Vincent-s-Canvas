@@ -121,6 +121,26 @@ for (const action of ["remove-background", "hd-upscale", "vectorize", "item-extr
     });
 }
 
+test("a timed out background removal stays paused across reload and only checks the original on demand", async ({ page, api }, info) => {
+    api.taskStatus = "paused";
+    api.taskPause = { pausedKind: "submission_unknown", failureReason: "The operation timed out" };
+    await page.goto("/remove-background");
+    await uploadStandaloneImage(page);
+    await page.getByRole("button", { name: "一键去背景", exact: true }).click();
+    const notice = page.getByRole("alert").filter({ hasText: "处理超时，结果待核查" });
+    await expect(notice).toBeVisible();
+    await expect(page.getByRole("button", { name: "停止自动刷新" })).toHaveCount(0);
+    await page.reload();
+    await expect(notice).toBeVisible();
+    await expect(page.getByRole("button", { name: "停止自动刷新" })).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath("paused-removal.png") });
+    const reads = api.taskReads.length;
+    await page.getByRole("button", { name: "刷新进度", exact: true }).click();
+    await expect.poll(() => api.taskReads.length).toBeGreaterThan(reads);
+    await expect(notice).toBeVisible();
+    expect(api.submissions).toHaveLength(1);
+});
+
 test("an unresolved standalone request only refreshes its original task and cannot resubmit", async ({ page, context, api }, info) => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     api.taskStatus = "paused";

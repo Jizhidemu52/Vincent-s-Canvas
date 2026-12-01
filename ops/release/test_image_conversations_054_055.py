@@ -218,6 +218,13 @@ class ImageConversations054055IsolatedSql(unittest.TestCase):
             {"sql": (ROOT / "server/src/migrations/054_image_conversations.sql").read_text(encoding="utf-8")},
             {"sql": readonly}, {"sql": seed}, {"kind": "snapshot"}, {"sql": readonly}, {"kind": "snapshot"},
             {"sql": "UPDATE image_conversation_turns SET state='completed',planner_status='succeeded',planner_lease_token=NULL,planner_lease_expires_at=NULL"},
+            {"sql": readonly},
+            {"sql": """UPDATE image_conversation_turns SET state=client_request_id,planner_status='in_flight',
+                       planner_request_id='ic:'||id||':planner:1',updated_at=now()-interval '2 hours'
+                       WHERE client_request_id IN ('cancelled','planning');
+                       UPDATE image_conversation_turns SET planner_status='unknown',state='failed',
+                       planner_request_id='ic:'||id||':planner:1',updated_at=now()-interval '2 hours'
+                       WHERE client_request_id='failed'"""},
             {"sql": readonly}, {"sql": "ALTER TABLE image_conversation_turns DROP COLUMN planner_status CASCADE"},
             {"sql": readonly},
         ])
@@ -234,8 +241,9 @@ class ImageConversations054055IsolatedSql(unittest.TestCase):
         self.assertIs(live["imageConversationTurnsPresent"], True)
         self.assertEqual({key: live[key] for key in keys}, {"activeTurns": 4, "plannerLeases": 2, "inFlightPlanners": 2, "uncertainTurns": 2})
         self.assertEqual(rows[4]["snapshot"], rows[6]["snapshot"])
-        self.assertFalse(rows[10]["ok"], rows[10])
-        self.assertEqual(rows[10]["code"], "42703")
+        self.assertEqual({key: activity(10)[key] for key in keys}, {"activeTurns": 1, "plannerLeases": 0, "inFlightPlanners": 1, "uncertainTurns": 0})
+        self.assertFalse(rows[12]["ok"], rows[12])
+        self.assertEqual(rows[12]["code"], "42703")
 
     def test_standard_activity_does_not_treat_registered_missing_turns_as_legacy(self):
         from deploy import activity_query

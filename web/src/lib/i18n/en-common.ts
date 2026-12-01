@@ -1,4 +1,8 @@
 export default {
+    "已暂停，待核查": "Paused for review",
+    "处理超时，结果待核查。系统已暂停本单，可联系管理员查看。": "Processing timed out. This task is paused for administrator review.",
+    "服务商尚未确认结果，系统已暂停本单，可联系管理员查看。": "The result is unconfirmed. This task is paused for administrator review.",
+    "已有任务暂停，可新建任务继续工作": "An earlier task is paused. Start a new task to continue.",
     "一键优化润色指令": "One-click prompt rewriting instructions",
     "保存后，员工下次点击「一键优化提示词」时使用这段指令。": "Saved instructions apply the next time someone clicks Optimize prompt.",
     "保存润色指令": "Save rewriting instructions",

@@ -16,8 +16,24 @@ export type PendingImage = {
     diagnostic?: string;
     recovery?: Exclude<TaskRecoveryKind, "terminal">;
     stopped?: boolean;
+    submissionPause?: "timeout" | "unknown";
     snapshot: ImageRequestSnapshot;
 };
+
+export function imageSubmissionPause(task: { status: string; pausedKind?: string | null; upstreamTaskId?: string | null; failureReason?: string | null; lastFailure?: { code?: string } | null }) {
+    if (task.status !== "paused" || task.pausedKind !== "submission_unknown" || task.upstreamTaskId) return undefined;
+    return /timeout|timed out|超时/i.test(`${task.lastFailure?.code || ""} ${task.failureReason || ""}`) ? "timeout" : "unknown";
+}
+
+export function observesPendingImage(record: PendingImage) {
+    return !record.stopped && !record.submissionPause;
+}
+
+export function imageInvestigationMessage(record: PendingImage, fallback: string) {
+    if (record.submissionPause === "timeout") return "处理超时，结果待核查。系统已暂停本单，可联系管理员查看。";
+    if (record.submissionPause === "unknown") return "服务商尚未确认结果，系统已暂停本单，可联系管理员查看。";
+    return fallback;
+}
 
 export function snapshotImageRequest(snapshot: ImageRequestSnapshot): ImageRequestSnapshot {
     // Only image parameters are durable; legacy browser provider credentials

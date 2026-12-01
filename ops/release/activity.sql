@@ -7,7 +7,19 @@ WITH conversation_relation AS (
       count(*) FILTER (WHERE planner_lease_token IS NOT NULL OR planner_lease_expires_at IS NOT NULL) AS planner_leases,
       count(*) FILTER (WHERE planner_status='in_flight') AS in_flight_planners,
       count(*) FILTER (WHERE state='uncertain' OR planner_status='unknown') AS uncertain_turns
-    FROM public.image_conversation_turns
+    FROM public.image_conversation_turns t
+    WHERE NOT (
+      t.state IN ('failed','cancelled')
+      AND t.planner_status IN ('in_flight','unknown')
+      AND t.planner_request_id IS NOT DISTINCT FROM 'ic:'||t.id||':planner:1'
+      AND t.updated_at < now() - interval '1 hour'
+      AND t.planner_lease_token IS NULL AND t.planner_lease_expires_at IS NULL
+      AND t.task_id IS NULL AND t.task_request_id IS NULL
+      AND NOT EXISTS (SELECT FROM tasks x
+        WHERE x.request_id IN (t.planner_request_id,'ic:'||t.id||':image:1',t.client_request_id))
+      AND NOT EXISTS (SELECT FROM credit_reservations x
+        WHERE x.status='held' AND x.request_id IN (t.planner_request_id,'ic:'||t.id||':image:1',t.client_request_id))
+    )
   $conversation_activity$,true,false,'') ELSE NULL END AS snapshot
   FROM conversation_relation
 )

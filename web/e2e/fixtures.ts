@@ -53,6 +53,7 @@ export class MockCanvasApi {
     conflicts = 0;
     batchId = "20000000-0000-4000-8000-000000000001";
     taskStatus = "success";
+    taskPause?: { pausedKind: string; failureReason: string };
     disabledModules = new Set<string>();
     taskReads: string[] = [];
     holdSession = false;
@@ -201,7 +202,7 @@ export class MockCanvasApi {
         if (path === "/api/tasks" && method === "POST") {
             const input = request.postDataJSON();
             this.submissions.push(input);
-            const id = randomUUID(), task = { ...input, id, userId: OWNER, status: this.taskStatus, resultUrls: this.taskStatus === "success" ? [`/api/assets/${id}/content`] : [], failureReason: null, createdAt: new Date().toISOString() };
+            const id = randomUUID(), task = { ...input, id, userId: OWNER, status: this.taskStatus, resultUrls: this.taskStatus === "success" ? [`/api/assets/${id}/content`] : [], failureReason: null, ...this.taskPause, createdAt: new Date().toISOString() };
             this.assetBytes.set(id, fixturePng(40 + this.tasks.size * 40));
             this.assets.set(id, { id, ownerUserId: OWNER, kind: "image", status: "ready", mimeType: "image/png", contentUrl: `/api/assets/${id}/content` });
             this.tasks.set(id, task);

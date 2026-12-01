@@ -49,6 +49,10 @@ function requestOnce(input, body, attempts) {
     let request;
     let pendingSocket;
     const elapsedMs = () => Math.round(Math.max(0, performance.now() - started) * 100) / 100;
+    const mark = (stage) => {
+      if (input.measureStages) process.stderr.write(`${attempts} ${stage} ${Math.round(elapsedMs())}\n`);
+    };
+    mark("connect");
     const recordAttempt = (phase, error) => connectionAttempts.push({
       attempt: attempts, phase, elapsedMs: elapsedMs(),
       ...(connectMs === undefined ? {} : { connectMs }),
@@ -97,6 +101,8 @@ function requestOnce(input, body, attempts) {
         if (settled) { response.destroy(); return; }
         settled = true;
         clearTimeout(connectDeadline);
+        mark("response");
+        response.once("end", () => mark("received"));
         recordAttempt("http_started");
         response.once("close", () => agent.destroy());
         resolve(response);
@@ -116,6 +122,8 @@ function requestOnce(input, body, attempts) {
           // Irreversibly mark the uncertain/possibly charged phase BEFORE the
           // only operation that can write business HTTP headers or body.
           httpStarted = true;
+          mark("upload");
+          request.once("finish", () => mark("flushed"));
           request.end(body);
         };
         socket.once("secureConnect", sendOnce);

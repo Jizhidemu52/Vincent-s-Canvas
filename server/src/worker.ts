@@ -407,7 +407,7 @@ async function executeProvider(task: WorkRow, timing: GenerationTiming) {
       if (saved.rowCount !== 1) throw new TaskExecutionLost("Recraft 原结果回执保存权已改变");
       task.upstream_task_id = image.image_id;
       task.upstream_result_document = receipt;
-    })];
+    }, (url, init) => fetchProviderSubmission(url, init, task.id))];
   }
   if(task.request_id?.startsWith("preset-gen:")&&(task.protocol!=="apimart"||task.workflow_config_id||!tryoutModels.some(m=>m.modelId===task.model_id)))throw new Error("管理员模特生成绑定已变化，请核对原任务和高清配置");
   if (task.original_size_source_id) {
