@@ -65,6 +65,14 @@ test("one click sends only the entered text and writes the LLM response to the e
     await tick();
     expect(calls).toEqual([{ text: "两个帽子，360°", requestId: "compile-request" }]);
     expect(view.applied).toEqual([[compilation.prompt]]);
+    expect(view.notices).toEqual(["润色完成，已更新输入框。"]);
+});
+
+test("an unchanged rewrite visibly confirms completion", async () => {
+    const view = harness(async () => compilation);
+    view.render(compilation.prompt).props.onClick();
+    await tick();
+    expect(view.notices).toEqual(["润色完成，返回文字与原文相同。"]);
 });
 
 test.each(["edit", "scope", "owner", "unmount"])("late replies respect %s changes", async change => {

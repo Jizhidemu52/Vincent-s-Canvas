@@ -1,4 +1,10 @@
 export default {
+    "一键优化润色指令": "One-click prompt rewriting instructions",
+    "保存后，员工下次点击「一键优化提示词」时使用这段指令。": "Saved instructions apply the next time someone clicks Optimize prompt.",
+    "保存润色指令": "Save rewriting instructions",
+    "润色指令已保存": "Rewriting instructions saved",
+    "润色完成，已更新输入框。": "Rewrite complete. The text has been updated.",
+    "润色完成，返回文字与原文相同。": "Rewrite complete. The wording is unchanged.",
     "查询润色结果": "Check rewritten text", "暂未收到润色结果，已保留原文。": "No rewrite was received. Your original text is saved in the editor.",
     "图片{count}": "Image {count}", "将图片{count}前移": "Move image {count} earlier", "将图片{count}后移": "Move image {count} later",
     "正在准备工作区…": "Preparing your workspace…",

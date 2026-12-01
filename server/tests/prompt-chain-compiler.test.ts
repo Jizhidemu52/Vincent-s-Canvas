@@ -335,6 +335,23 @@ describe("versioned prompt-chain strategies", () => {
     expect(f.counts().sourceReads).toBe(0);
   });
 
+  test("saved manual instructions take effect on the same text without changing the active recipe", async () => {
+    const f = await fixture("free-optimize", "minimal", "腰部收紧。");
+    const run = () => f.compiler.compileForResponse(actor, { requestId: randomUUID(), text: "改腰部" });
+    const before = await f.store.get("free-optimize");
+    await run();
+    expect(f.calls[0]![0]).toContain("完成后可见的效果");
+    const polishInstruction = "仅描述可见的腰线变化";
+    await f.store.update("free-optimize", { polishInstruction });
+    await f.store.update("free-optimize", { name: "润色", enabled: true, modelConfigId: "planner", failurePolicy: "stop" });
+    await run();
+    expect(f.calls[1]![0]).toBe(polishInstruction);
+    expect(await f.store.get("free-optimize")).toMatchObject({ polishInstruction, currentVersionId: before.currentVersionId });
+    expect((await f.store.getVersion(f.saved.id)).systemPrompt).toBe(f.saved.systemPrompt);
+    await expect(f.store.update("free-optimize", { polishInstruction: " " })).rejects.toThrow();
+    await expect(f.store.update("video-motion", { polishInstruction })).rejects.toMatchObject({ code: "INVALID_PROMPT_INPUT" });
+  });
+
   test("equivalent hat counts and angles pass while required quantities remain enforced", () => {
     const source = "把两个帽子分别生成360°效果图，帽檐宽5厘米。";
     for (const output of ["两顶帽子分别展示360度效果图，帽檐宽5厘米。", "Show two hats in 360-degree views with 5 cm brims."])

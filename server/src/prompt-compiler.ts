@@ -87,7 +87,7 @@ export class PromptCompiler {
     const { recipe, version } = await this.store.active("free-optimize");
     if (!recipe.modelConfigId) throw new PromptOptimizationError("PROMPT_MODEL_NOT_CONFIGURED", "管理员尚未配置润色模型", 503);
     const model = await this.runtime.resolveOptimizer(recipe.modelConfigId);
-    const system = "请用原文的语言润色用户输入的提示词，让表达清晰、自然。保留用户的意思、数量、尺寸、指定文字和参考图编号。只返回润色后的正文。";
+    const system = recipe.polishInstruction!;
     const claim = await this.store.claim({ userId: actor.id, requestId: request.requestId,
       inputHash: promptHash({ polish: system, text: request.text, model: model.fingerprint }), recipeKey: recipe.key, recipeVersionId: version.id,
       details: { modelConfigId: model.id, targetModelConfigId: model.id, optimized: false, rawResponse: null, latencyMs: null, actualCost: null, estimatedCost: null, currency: "CNY", inputTokens: null, outputTokens: null, completedAt: null,

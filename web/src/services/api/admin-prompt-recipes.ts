@@ -1,6 +1,6 @@
 import { useUserStore } from "@/stores/use-user-store";
 import type { AdminPromptCompilation, AdminPromptRecipe, AdminPromptRecipeVersion, PromptCompilationRequest, PromptRecipeSettings, PromptRecipeStats, PromptRecipeVersionContent, PublicPromptCompilation } from "../../../../shared/prompt-contracts";
-import { promptRecipeSettingsSchema, promptRecipeVersionSchema } from "../../../../shared/prompt-contracts";
+import { promptSettingsUpdateSchema, promptRecipeVersionSchema } from "../../../../shared/prompt-contracts";
 import { taskSubmissionSchema, type TaskSubmission } from "../../../../shared/task-contracts";
 import type { QueuedTask } from "./generation-tasks";
 
@@ -71,8 +71,8 @@ const path = (key: string) => `${root}/${encodeURIComponent(key)}`;
 const post = (body: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(body) });
 export const listAdminPromptRecipes = (options: PromptAdminOptions) => request<{ recipes: AdminPromptRecipe[]; models: PromptAdminModel[] }>(root, options);
 export const getAdminPromptRecipe = (key: string, options: PromptAdminOptions) => request<PromptRecipeDetail>(path(key), options);
-export const updateAdminPromptRecipe = (key: string, input: PromptRecipeSettings, options: PromptAdminOptions) =>
-    request<{ recipe: AdminPromptRecipe }>(path(key), options, { method: "PATCH", body: JSON.stringify(promptRecipeSettingsSchema.parse(input)) });
+export const updateAdminPromptRecipe = (key: string, input: PromptRecipeSettings | { polishInstruction: string }, options: PromptAdminOptions) =>
+    request<{ recipe: AdminPromptRecipe }>(path(key), options, { method: "PATCH", body: JSON.stringify(promptSettingsUpdateSchema.parse(input)) });
 export const createAdminPromptVersion = (key: string, input: PromptRecipeVersionContent, options: PromptAdminOptions) => request<{ version: AdminPromptRecipeVersion }>(`${path(key)}/versions`, options, post(promptRecipeVersionSchema.parse(input)));
 export const activateAdminPromptVersion = (key: string, versionId: string, options: PromptAdminOptions) => request<{ recipe: AdminPromptRecipe }>(`${path(key)}/activate`, options, post({ versionId }));
 export const testAdminPromptRecipe = (key: string, input: AdminPromptTestInput, options: PromptAdminOptions) => request<{ compilation: PublicPromptCompilation }>(`${path(key)}/test`, options, post(input), 120_000);

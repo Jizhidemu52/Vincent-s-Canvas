@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { AdminPromptCompilation, AdminPromptRecipe, AdminPromptRecipeVersion, PromptRecipeSettings, PromptRecipeStats, PromptRecipeVersionContent, PublicPromptCompilation } from "../../shared/prompt-contracts";
-import { promptRecipeSettingsSchema, promptRecipeVersionSchema } from "../../shared/prompt-contracts";
+import { promptSettingsUpdateSchema, promptRecipeSettingsSchema, promptRecipeVersionSchema } from "../../shared/prompt-contracts";
+import { defaultPolishInstruction } from "./default-polish-instruction";
 import { PromptOptimizationError } from "./prompt-safety";
 
 export type PromptSql = {
@@ -14,7 +15,11 @@ type CompilationRow = { id: string; user_id: string; request_id: string; input_h
 type CompilationDetails = Omit<AdminPromptCompilation, "id" | "userId" | "requestId" | "inputHash" | "recipeKey" | "recipeVersionId" | "status" | "reusedFromId" | "createdAt" | "cacheHit">;
 export type CompilationClaim = { userId: string; requestId: string; inputHash: string; recipeKey: string; recipeVersionId: string; details: CompilationDetails };
 const json = <T>(value: unknown): T => (typeof value === "string" ? JSON.parse(value) : value) as T;
-const recipe = (row: RecipeRow): AdminPromptRecipe => ({ ...json<PromptRecipeSettings>(row.settings), key: row.key, currentVersionId: row.current_version_id, updatedAt: row.updated_at });
+function recipe(row: RecipeRow): AdminPromptRecipe {
+  const settings = json<PromptRecipeSettings & { polishInstruction?: string }>(row.settings);
+  return { ...settings, ...(row.key === "free-optimize" ? { polishInstruction: settings.polishInstruction ?? defaultPolishInstruction } : {}),
+    key: row.key, currentVersionId: row.current_version_id, updatedAt: row.updated_at };
+}
 const version = (row: VersionRow): AdminPromptRecipeVersion => ({ ...json<PromptRecipeVersionContent>(row.content), id: row.id, recipeKey: row.recipe_key, version: Number(row.version), contentHash: row.content_hash, createdBy: row.created_by, createdAt: row.created_at });
 
 export function stablePromptJson(value: unknown): string {
@@ -49,10 +54,18 @@ export class PromptRecipeStore {
     await this.database.query("INSERT INTO prompt_recipes(key,settings,updated_at) VALUES($1,$2,$3) ON CONFLICT(key) DO NOTHING", [key, JSON.stringify(promptRecipeSettingsSchema.parse(settings)), this.clock().toISOString()]);
     return this.get(key);
   }
-  async update(key: string, settings: PromptRecipeSettings) {
-    await this.get(key);
-    await this.database.query("UPDATE prompt_recipes SET settings=$1,updated_at=$2 WHERE key=$3", [JSON.stringify(promptRecipeSettingsSchema.parse(settings)), this.clock().toISOString(), key]);
-    return this.get(key);
+  async update(key: string, update: PromptRecipeSettings | { polishInstruction: string }) {
+    const patch = promptSettingsUpdateSchema.parse(update);
+    if ("polishInstruction" in patch && key !== "free-optimize")
+      throw new PromptOptimizationError("INVALID_PROMPT_INPUT", "仅一键优化支持润色指令");
+    return this.database.transaction(async client => {
+      await client.lock(`prompt-settings:${key}`);
+      const row = (await client.query<RecipeRow>("SELECT * FROM prompt_recipes WHERE key=$1", [key])).rows[0];
+      if (!row) throw new PromptOptimizationError("PROMPT_RECIPE_UNAVAILABLE", "配方不存在", 404);
+      const settings = { ...json<PromptRecipeSettings>(row.settings), ...patch };
+      const updated = (await client.query<RecipeRow>("UPDATE prompt_recipes SET settings=$1,updated_at=$2 WHERE key=$3 RETURNING *", [JSON.stringify(settings), this.clock().toISOString(), key])).rows[0]!;
+      return recipe(updated);
+    });
   }
   async versions(key: string) { return (await this.database.query<VersionRow>("SELECT * FROM prompt_recipe_versions WHERE recipe_key=$1 ORDER BY version DESC", [key])).rows.map(version); }
   async getVersion(id: string, key?: string) {

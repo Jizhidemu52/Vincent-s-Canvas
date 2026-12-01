@@ -46,6 +46,7 @@ export function PromptOptimizeButton({ prompt, scopeKey, disabled, onApply, onBu
             if (!controller.signal.aborted && context.current.revision === revision && owner === useUserStore.getState().user?.id) {
                 onApply(result.prompt);
                 setPending(undefined);
+                message.success(uiText(result.prompt.trim() === prompt.trim() ? "润色完成，返回文字与原文相同。" : "润色完成，已更新输入框。"));
             }
         } catch (error) {
             if (!controller.signal.aborted && context.current.revision === revision) {
@@ -59,6 +60,6 @@ export function PromptOptimizeButton({ prompt, scopeKey, disabled, onApply, onBu
         }
     };
     return <Button size="small" type="text" icon={<Sparkles size={14} />} loading={busy} disabled={disabled || !owner || !prompt.trim()} onClick={() => void run()}>
-        {uiText(pending?.revision === context.current.revision ? "查询润色结果" : "一键优化提示词")}
+        {uiText(busy ? "正在优化提示词…" : pending?.revision === context.current.revision ? "查询润色结果" : "一键优化提示词")}
     </Button>;
 }

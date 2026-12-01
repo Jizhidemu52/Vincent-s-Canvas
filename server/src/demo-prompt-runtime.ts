@@ -1,5 +1,5 @@
 import { z, ZodError } from "zod";
-import { polishPromptRequestSchema, promptCompilationRequestSchema, promptRecipeSettingsSchema, promptRecipeVersionSchema } from "../../shared/prompt-contracts";
+import { polishPromptRequestSchema, promptCompilationRequestSchema, promptSettingsUpdateSchema, promptRecipeVersionSchema } from "../../shared/prompt-contracts";
 import type { ModuleKey } from "../../shared/feature-catalog";
 import { PromptCompiler, type PromptActor } from "./prompt-compiler";
 import { PromptRecipeStore, promptHash, publicPromptCompilation, type PromptSql } from "./prompt-recipe-store";
@@ -88,8 +88,8 @@ export async function handleDemoPromptRecipes(request: Request, compiler: Prompt
           return json({ recipe, versions, stats, compilations });
         }
         if (!action && request.method === "PATCH") {
-          const settings = promptRecipeSettingsSchema.parse(await request.json());
-          if (settings.modelConfigId) await compiler.runtime.resolveOptimizer(settings.modelConfigId);
+          const settings = promptSettingsUpdateSchema.parse(await request.json());
+          if ("modelConfigId" in settings && settings.modelConfigId) await compiler.runtime.resolveOptimizer(settings.modelConfigId);
           const recipe = await compiler.store.audited(store => store.update(key, settings), client => context.audit(actor, "prompt_recipe.updated", key, client));
           return json({ recipe });
         }

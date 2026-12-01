@@ -64,6 +64,8 @@ export const promptRecipeSettingsSchema = z.object({
   modelConfigId: z.string().min(1).max(200).nullable(),
   failurePolicy: z.enum(["stop", "fallback"]).default("stop"),
 });
+export const polishInstructionSettingsSchema = z.object({ polishInstruction: z.string().trim().min(1).max(20_000) }).strict();
+export const promptSettingsUpdateSchema = z.union([polishInstructionSettingsSchema, promptRecipeSettingsSchema]);
 export const promptRecipeVersionSchema = z.object({
   /** Missing on existing immutable versions means the original LLM strategy. */
   executionStrategy: z.enum(["llm", "minimal", "template-first"]).optional(),
@@ -77,7 +79,7 @@ export const promptRecipeVersionSchema = z.object({
 export type PromptRecipeSettings = z.infer<typeof promptRecipeSettingsSchema>;
 export type PromptRecipeVersionContent = z.infer<typeof promptRecipeVersionSchema>;
 export type AdminPromptRecipeVersion = PromptRecipeVersionContent & { id: string; recipeKey: string; version: number; contentHash: string; createdBy: string; createdAt: string };
-export type AdminPromptRecipe = PromptRecipeSettings & { key: string; currentVersionId: string | null; updatedAt: string };
+export type AdminPromptRecipe = PromptRecipeSettings & { polishInstruction?: string; key: string; currentVersionId: string | null; updatedAt: string };
 export type PromptRecipeStats = {
   total: number; success: number; failed: number; cacheHits: number; averageLatencyMs: number | null;
   inputTokens: number; outputTokens: number; actualCost: number; estimatedCost: number; unknownCostCount: number;

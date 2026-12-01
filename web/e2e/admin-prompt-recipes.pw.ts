@@ -194,6 +194,19 @@ async function openTests(page: Page) {
     await page.getByRole("textbox", { name: "用户要求", exact: true }).fill("原始测试要求");
 }
 
+test("administrator saves independent one-click rewriting instructions and reopens them", async ({ page, context, baseURL }, info) => {
+    const f = await fixture(context, baseURL!);
+    await page.goto("/admin/prompt-recipes");
+    const field = page.getByRole("textbox", { name: "一键优化润色指令" });
+    await field.fill("写清修改的部位和可见变化，保留原有颜色。");
+    await page.getByRole("button", { name: "保存润色指令" }).click();
+    await expect(page.getByText("润色指令已保存", { exact: true })).toBeVisible();
+    expect(f.settings).toEqual([{ polishInstruction: "写清修改的部位和可见变化，保留原有颜色。" }]);
+    await page.reload();
+    await expect(field).toHaveValue("写清修改的部位和可见变化，保留原有颜色。");
+    await page.screenshot({ path: info.outputPath("manual-polish-settings.png") });
+});
+
 test("draft saving, JSON validation, independent binding, activation, diff and rollback are real isolated actions", async ({ page, context, baseURL }, info) => {
     const f = await fixture(context, baseURL!);
     await page.goto("/admin/prompt-recipes");

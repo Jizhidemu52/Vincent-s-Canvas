@@ -26,6 +26,10 @@ export function RecipeEditor({ detail, models, refresh, onDirty }: { detail: Pro
         return () => lifetime.current.abort();
     }, []);
     const [settings, setSettings] = useState<PromptRecipeSettings>(detail.recipe);
+    const savedInstruction = detail.recipe.polishInstruction ?? "";
+    const [instruction, setInstruction] = useState(savedInstruction);
+    useEffect(() => setInstruction(savedInstruction), [savedInstruction]);
+    const instructionDirty = instruction.trim() !== savedInstruction;
     const [selectedId, setSelectedId] = useState(detail.recipe.currentVersionId || detail.versions[0]?.id || "");
     const selected = detail.versions.find((version) => version.id === selectedId);
     const isVideo = detail.recipe.key === "video-motion";
@@ -36,15 +40,15 @@ export function RecipeEditor({ detail, models, refresh, onDirty }: { detail: Pro
     const [error, setError] = useState("");
     useEffect(() => {
         setSettings(detail.recipe);
-    }, [detail.recipe.updatedAt]);
+    }, [detail.recipe.name, detail.recipe.enabled, detail.recipe.modelConfigId, detail.recipe.failurePolicy]);
     useEffect(() => {
         if (selected) setEditor(editVersion(selected));
     }, [selected?.id]);
     const settingsDirty = ["name", "enabled", "modelConfigId", "failurePolicy"].some((key) => settings[key as keyof PromptRecipeSettings] !== detail.recipe[key as keyof PromptRecipeSettings]);
     const versionDirty = JSON.stringify(editor) !== JSON.stringify(selected ? editVersion(selected) : blank);
     useEffect(() => {
-        onDirty(settingsDirty || versionDirty);
-    }, [settingsDirty, versionDirty, onDirty]);
+        onDirty(settingsDirty || versionDirty || instructionDirty);
+    }, [settingsDirty, versionDirty, instructionDirty, onDirty]);
     const options = () => ({ expectedOwnerId: owner, signal: lifetime.current.signal });
     const run = async (name: string, action: () => Promise<void>) => {
         if (busy) return;
@@ -67,6 +71,20 @@ export function RecipeEditor({ detail, models, refresh, onDirty }: { detail: Pro
     return (
         <div className="flex min-w-0 flex-col gap-5">
             {error && <Alert type="error" title={displayUi(error)} showIcon />}
+            {detail.recipe.key === "free-optimize" && (
+                <section className="wb-surface p-4 sm:p-5">
+                    <label className="mb-2 block font-semibold" htmlFor="manual-polish-instruction">{staticUiText("一键优化润色指令")}</label>
+                    <p className="mb-3 text-sm text-muted-foreground">{staticUiText("保存后，员工下次点击「一键优化提示词」时使用这段指令。")}</p>
+                    <Input.TextArea id="manual-polish-instruction" rows={7} maxLength={20000} value={instruction}
+                        disabled={Boolean(busy)} onChange={event => setInstruction(event.target.value)} />
+                    <Button className="mt-3" type="primary" loading={busy === "polish"} disabled={!instructionDirty || !instruction.trim() || Boolean(busy)}
+                        onClick={() => void run("polish", async () => {
+                            await updateAdminPromptRecipe(detail.recipe.key, { polishInstruction: instruction.trim() }, options());
+                            await refresh();
+                            message.success(staticUiText("润色指令已保存"));
+                        })}>{staticUiText("保存润色指令")}</Button>
+                </section>
+            )}
             <section className="wb-surface p-4 sm:p-5">
                 <h3 className="mb-4 font-semibold">{staticUiText("运行设置")}</h3>
                 <Form layout="vertical" disabled={Boolean(busy)}>

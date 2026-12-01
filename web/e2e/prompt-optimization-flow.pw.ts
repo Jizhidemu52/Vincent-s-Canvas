@@ -112,6 +112,7 @@ for (const mode of [{ query: "", name: "legacy image link" }, { query: "?tool=im
         await expect(page.getByRole("img", { name: "synthetic-hat.png", exact: true })).toBeVisible();
         await page.getByRole("button", { name: "一键优化提示词", exact: true }).click();
         await expect(input).toHaveValue(polished);
+        await expect(page.getByText("润色完成，已更新输入框。", { exact: true })).toBeVisible();
         expect(flow.compilations).toHaveLength(0); expect(api.submissions).toHaveLength(0);
         expect(flow.manualPosts[0].text).toBe("仅将帽子改为钴蓝色，其他保持参考图原样");
         await page.screenshot({ path: info.outputPath("prompt-polished.png"), animations: "disabled" });

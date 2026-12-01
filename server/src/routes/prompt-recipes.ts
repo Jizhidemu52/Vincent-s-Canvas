@@ -1,6 +1,6 @@
 import { Router, type RequestHandler } from "express";
 import { z, ZodError } from "zod";
-import { polishPromptRequestSchema, promptCompilationRequestSchema, promptRecipeSettingsSchema, promptRecipeVersionSchema } from "../../../shared/prompt-contracts";
+import { polishPromptRequestSchema, promptCompilationRequestSchema, promptSettingsUpdateSchema, promptRecipeVersionSchema } from "../../../shared/prompt-contracts";
 import type { PromptCompiler } from "../prompt-compiler";
 import { publicPromptCompilation, type PromptSql } from "../prompt-recipe-store";
 import { PromptOptimizationError } from "../prompt-safety";
@@ -39,8 +39,8 @@ export function createAdminPromptRecipesRouter(compiler: PromptCompiler, models:
   }));
   router.patch("/:key", route(async (request, response) => {
     const key = String(request.params.key);
-    const settings = promptRecipeSettingsSchema.parse(request.body);
-    if (settings.modelConfigId) await compiler.runtime.resolveOptimizer(settings.modelConfigId);
+    const settings = promptSettingsUpdateSchema.parse(request.body);
+    if ("modelConfigId" in settings && settings.modelConfigId) await compiler.runtime.resolveOptimizer(settings.modelConfigId);
     const recipe = await compiler.store.audited(store => store.update(key, settings), client => audit((request as AuthenticatedRequest).auth, "prompt_recipe.updated", key, client));
     response.json({ recipe });
   }));
