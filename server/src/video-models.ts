@@ -72,7 +72,7 @@ export const videoModelCapabilities: Record<SupportedVideoModelId, VideoModelCap
     model: "magi-2",
     seconds: [4, 30],
     resolutions: ["1080p"],
-    sizes: miniMaxRatios,
+    sizes: [...standardRatios, "21:9"],
     minImages: 0,
     maxImages: 10,
     firstFrameRequired: false,
