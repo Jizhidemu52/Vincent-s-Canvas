@@ -4,7 +4,7 @@ import { Input, Select, Switch, Tooltip } from "antd";
 
 import { ImageSettingsTheme } from "@/components/image-settings-panel";
 import { type CanvasTheme } from "@/lib/canvas-theme";
-import { getVideoModelParameterSpec, normalizeVideoModelConfig, videoAspectRatioFollowsImage, videoDurationBounds, videoModeLabels, videoModeLocksRatio, type VideoModelParameterKey } from "@/lib/video-model-parameters";
+import { getVideoModelParameterSpec, normalizeVideoModelConfig, videoAspectRatioFollowsImage, videoDurationBounds, videoSizeOptions, videoModeLabels, videoModeLocksRatio, type VideoModelParameterKey } from "@/lib/video-model-parameters";
 import { type AiConfig } from "@/stores/use-config-store";
 
 const ratioLabels: Record<string, string> = { "16:9": "横屏", "9:16": "竖屏", "1:1": "方形", "4:3": "标准横屏", "3:4": "标准竖屏", "21:9": "宽银幕", adaptive: "自适应" };
@@ -27,6 +27,7 @@ export function VideoSettingsPanel({ config, onConfigChange, theme, showTitle = 
     const mode = normalized.videoMode === "auto" ? imageMode || normalized.videoMode : normalized.videoMode;
     const ratioFollowsImage = videoAspectRatioFollowsImage(config, referenceCount, normalized.videoMode === "auto" ? imageMode : normalized.videoMode);
     const lockRatio = videoModeLocksRatio({ ...config, videoMode: normalized.videoMode });
+    const sizes = spec ? videoSizeOptions(spec, mode) : [];
     const editing = mode === "edit";
     const durationBounds = spec ? videoDurationBounds(spec, mode) : undefined;
 
@@ -54,8 +55,8 @@ export function VideoSettingsPanel({ config, onConfigChange, theme, showTitle = 
                         {spec.resolutionHint ? <p className="text-xs leading-4" style={{ color: theme.node.muted }}>{uiText(spec.resolutionHint)}</p> : null}
                     </SettingGroup>
                     <SettingGroup title={uiText("画面比例")} color={theme.node.muted}>
-                        {lockRatio ? <div className="rounded-xl border px-3 py-2.5 text-sm" style={{ borderColor: theme.node.stroke }}>{uiText("此模式固定使用自适应比例（adaptive）")}</div> : ratioFollowsImage ? <div className="rounded-xl border px-3 py-2.5 text-sm" style={{ borderColor: theme.node.stroke }}>{uiText("跟随输入图片，无需设置比例")}</div> : <div className="grid gap-1.5" data-testid="video-ratio-options" style={{ gridTemplateColumns: `repeat(${Math.min(spec.sizes.length, 5)}, minmax(0, 1fr))` }}>
-                            {spec.sizes.map((value) => (
+                        {lockRatio ? <div className="rounded-xl border px-3 py-2.5 text-sm" style={{ borderColor: theme.node.stroke }}>{uiText("此模式固定使用自适应比例（adaptive）")}</div> : ratioFollowsImage ? <div className="rounded-xl border px-3 py-2.5 text-sm" style={{ borderColor: theme.node.stroke }}>{uiText("跟随输入图片，无需设置比例")}</div> : <div className="grid gap-1.5" data-testid="video-ratio-options" style={{ gridTemplateColumns: `repeat(${Math.min(sizes.length, 5)}, minmax(0, 1fr))` }}>
+                            {sizes.map((value) => (
                                 <button key={value} type="button" aria-pressed={normalized.size === value} className="flex h-[72px] min-w-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border px-1 text-sm transition hover:opacity-80 active:scale-[0.97]" style={{ background: normalized.size === value ? theme.node.fill : "transparent", borderColor: normalized.size === value ? theme.node.text : theme.node.stroke, color: theme.node.text }} onMouseDown={(event) => event.stopPropagation()} onClick={() => onConfigChange("size", value)}>
                                     <SizePreview ratio={value} color={theme.node.text} />
                                     <span>{value === "adaptive" ? uiText("自适应") : value}</span>

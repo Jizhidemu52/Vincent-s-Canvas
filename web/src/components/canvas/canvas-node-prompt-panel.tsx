@@ -21,7 +21,7 @@ import { buildNodeGenerationContext } from "./canvas-node-generation";
 import { CanvasGenerationRecordDetails } from "./canvas-generation-record-details";
 import { CanvasPersistedMediaPreview } from "./canvas-persisted-media-preview";
 import { canvasNodePromptPanelInput, createCanvasNodePromptDraft } from "./canvas-node-prompt-panel-state";
-import { normalizeVideoModelConfig, resolveVideoMode, videoReferenceError, withVideoDurationDefault } from "@/lib/video-model-parameters";
+import { normalizeVideoModelConfig, resolveVideoMode, videoReferenceError, withVideoModelDefaults } from "@/lib/video-model-parameters";
 import { CanvasImageReferenceDialog } from "./canvas-image-reference-dialog";
 import { ReferenceImageTray } from "@/components/reference-images/reference-image-tray";
 import type { InsertAssetPayload } from "./asset-picker-modal";
@@ -83,7 +83,7 @@ export function CanvasNodePromptPanel({ node, isRunning, onPromptChange, onConfi
     const hasTaskImageInput = (sharedConfig ? resolveCanvasNodeImageReferences(node, canvasNodes, canvasConnections) : imageInput?.references || []).length > 0 || Boolean(sharedConfig && resolveCanvasNodeImageReferences(sharedConfig, canvasNodes, canvasConnections).length > 0);
     const toolKey = canvasToolKey(mode, mode === "image" && hasTaskImageInput, baseProfile.kind);
     const boundConfig = useToolConfig(baseConfig, toolKey);
-    let config = mode === "video" ? withVideoDurationDefault(boundConfig, (sharedConfig || node).metadata?.seconds) : boundConfig;
+    let config = mode === "video" ? withVideoModelDefaults(boundConfig, (sharedConfig || node).metadata?.seconds, (sharedConfig || node).metadata?.generateAudio) : boundConfig;
     let modelError = "";
     if (mode === "image") {
         try { config = modelsStatus === "ready" ? resolveCanvasImageConfig(boundConfig, { models, tools, prices: [] }, hasTaskImageInput).config : { ...boundConfig, model: "" }; }

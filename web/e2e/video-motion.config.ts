@@ -2,7 +2,7 @@ import { defineConfig, devices } from "@playwright/test";
 import { resolve } from "node:path";
 
 export default defineConfig({
-    testDir: ".", testMatch: ["video-motion.pw.ts", "design-examples.pw.ts"], workers: 1, retries: 0,
+    testDir: ".", testMatch: ["video-motion.pw.ts", "design-examples.pw.ts", "magi-video.pw.ts"], workers: 1, retries: 0,
     timeout: 60_000, expect: { timeout: 15_000 },
     outputDir: "../../output/video-motion-browser/test-results",
     reporter: [["list"], ["json", { outputFile: resolve(import.meta.dirname, "../../output/video-motion-browser/results.json") }]],

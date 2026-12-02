@@ -1,5 +1,15 @@
 # 视频模型：渠道参数与当前接入范围
 
+## Magi-2
+
+选择 Magi-2 后，输入画面、动作和镜头要求，即可生成 4–30 秒的 1080p 视频。默认 5 秒并生成声音，可在参数中关闭声音。
+
+- 首尾帧模式支持一张首帧，或按顺序上传首帧与尾帧。画幅可跟随首帧。
+- 想让多张图片共同指导画面时，选择参考模式。最多可用 10 张参考图、5 段参考视频和 5 段参考音频，每类视频或音频素材的总时长上限为 30 秒。
+- 文生和参考模式可以选 21:9 超宽画幅。首尾帧模式可选 16:9、9:16、1:1、4:3、3:4。
+
+[APIMart 的 Magi-2 参数说明](https://docs.apimart.ai/cn/api-reference/videos/magi-2/generation)
+
 ## Seedance 2.5 Flash 本地接入
 
 新增独立型号 `seedance-2-5-flash`，精确沿用 [APIMart Flash 接口](https://docs.apimart.ai/en/api-reference/videos/seedance-2-5-flash/generation)；不使用 `seedance-2.5-flash` 别名，也不替换旧 `doubao-seedance-2.5`。支持 4–30 秒／自动时长、480p／720p、10 图／5 视频／5 音频，以及首尾帧、参考、编辑、续写、声音、水印、随机种子和 MP4／MOV。Flash 不支持 1080p 或样片；当前产品仍不提供尾帧图片返回及联网搜索开关。

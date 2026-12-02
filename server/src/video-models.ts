@@ -9,6 +9,7 @@ export const supportedVideoModelIds = [
   "gemini-omni-1.2-flash",
   "wan2.7",
   "happyhorse-1.1",
+  "magi-2",
 ] as const;
 
 export type SupportedVideoModelId = (typeof supportedVideoModelIds)[number];
@@ -50,6 +51,8 @@ export type VideoProviderParameters = {
   videoMode?: unknown;
   seed?: unknown;
   outputFormat?: unknown;
+  enhancePrompt?: unknown;
+  nsfwCheck?: unknown;
 };
 
 export type ProviderVideoRequest = {
@@ -65,6 +68,17 @@ const miniMaxRatios = ["21:9", ...standardRatios] as const;
 const seedanceRatios = ["16:9", "4:3", "1:1", "3:4", "9:16", "21:9", "adaptive"] as const;
 
 export const videoModelCapabilities: Record<SupportedVideoModelId, VideoModelCapability> = {
+  "magi-2": {
+    model: "magi-2",
+    seconds: [4, 30],
+    resolutions: ["1080p"],
+    sizes: miniMaxRatios,
+    minImages: 0,
+    maxImages: 10,
+    firstFrameRequired: false,
+    supportsAudio: true,
+    supportsWatermark: false,
+  },
   "MiniMax-H3": {
     model: "MiniMax-H3",
     seconds: [4, 15],
@@ -156,6 +170,7 @@ export function videoSourceMetadata(metadata: Record<string, unknown> | undefine
 export function resolveVideoMode(model: SupportedVideoModelId, parameters: VideoProviderParameters, sources: ProviderVideoSource[]): Exclude<VideoMode, "auto"> {
   const explicit = parameters.videoMode ?? (model === "happyhorse-1.1" ? parameters.happyHorseMode : undefined);
   const allowed: Record<SupportedVideoModelId, VideoMode[]> = {
+    "magi-2": ["auto", "text", "first-frame", "first-last-frame", "reference"],
     "MiniMax-H3": ["auto", "text", "first-frame", "last-frame", "first-last-frame", "reference"],
     "doubao-seedance-2.5": ["auto", "text", "first-frame", "first-last-frame", "reference", "edit", "extend"],
     "seedance-2-5-flash": ["auto", "text", "first-frame", "first-last-frame", "reference", "edit", "extend"],
@@ -168,6 +183,7 @@ export function resolveVideoMode(model: SupportedVideoModelId, parameters: Video
   const images = sources.filter((s) => s.mimeType.startsWith("image/")).length;
   const video = sources.some((s) => s.mimeType.startsWith("video/"));
   const audio = sources.some((s) => s.mimeType.startsWith("audio/"));
+  if (model === "magi-2" && images === 2 && !video && !audio) return "first-last-frame";
   if (model === "wan2.7") return video ? "extend" : images === 2 ? "first-last-frame" : images ? "first-frame" : "text";
   if (isSeedanceVideoModel(model)) return sources.length ? "reference" : "text";
   if (model === "gemini-omni-1.2-flash" && video) return "edit";
@@ -184,8 +200,8 @@ export function validateVideoSources(model: SupportedVideoModelId, parameters: V
   const capability = getVideoModelCapability(model);
   const omni = model === "gemini-omni-1.2-flash";
   if (images.length > capability.maxImages) throw new Error(model === "wan2.7" ? "wan2.7 accepts one first frame or a first and last frame" : `${model} accepts up to ${capability.maxImages} image references`);
-  const videoLimit = model === "MiniMax-H3" ? 3 : model === "seedance-2-5-flash" ? 5 : model === "doubao-seedance-2.5" ? 10 : model === "wan2.7" || omni ? 1 : 0;
-  const audioLimit = model === "MiniMax-H3" ? 3 : model === "seedance-2-5-flash" ? 5 : model === "doubao-seedance-2.5" ? 10 : model === "wan2.7" ? 1 : 0;
+  const videoLimit = model === "MiniMax-H3" ? 3 : (model === "seedance-2-5-flash" || model === "magi-2") ? 5 : model === "doubao-seedance-2.5" ? 10 : model === "wan2.7" || omni ? 1 : 0;
+  const audioLimit = model === "MiniMax-H3" ? 3 : (model === "seedance-2-5-flash" || model === "magi-2") ? 5 : model === "doubao-seedance-2.5" ? 10 : model === "wan2.7" ? 1 : 0;
   if (videos.length > videoLimit || audios.length > audioLimit) throw new Error(`${model} 最多支持 ${videoLimit} 个视频和 ${audioLimit} 个音频素材`);
   if (mode === "text" && (images.length || videos.length || (audios.length && model !== "wan2.7"))) throw new Error(`${model} text mode does not accept images or reference media`);
   const frame = ["first-frame", "last-frame", "first-last-frame"].includes(mode);
@@ -222,8 +238,8 @@ export function validateVideoSources(model: SupportedVideoModelId, parameters: V
     const { width, height } = source;
     if (image && model === "happyhorse-1.1" && mode === "first-frame" && width !== undefined && height !== undefined && (Math.min(width, height) < 300 || width / height < 0.4 || width / height > 2.5)) throw new Error("HappyHorse 首帧短边至少 300px，宽高比需在 0.4–2.5 之间");
     if (image && model === "happyhorse-1.1" && mode === "reference" && width !== undefined && height !== undefined && (width / height < 0.4 || width / height > 2.5)) throw new Error("HappyHorse 参考图宽高比需在 0.4–2.5 之间");
-    if (video && model !== "wan2.7" && !omni && source.fps !== undefined && (source.fps < (model === "MiniMax-H3" ? 23.976 : 24) || source.fps > 60)) throw new Error(`${model} 视频帧率不符合要求`);
-    if (!omni && (video || (image && (model === "MiniMax-H3" || isSeedanceVideoModel(model))))) {
+    if (video && model !== "wan2.7" && model !== "magi-2" && !omni && source.fps !== undefined && (source.fps < (model === "MiniMax-H3" ? 23.976 : 24) || source.fps > 60)) throw new Error(`${model} 视频帧率不符合要求`);
+    if (!omni && model !== "magi-2" && (video || (image && (model === "MiniMax-H3" || isSeedanceVideoModel(model))))) {
       const [min, max, minRatio, maxRatio] = model === "MiniMax-H3" ? [256, 5760, 0.4, 2.5] : model === "wan2.7" ? [240, 4096, 0.125, 8] : [300, 6000, 0.4, 2.5];
       if ([width, height].some((edge) => edge !== undefined && (edge < min! || edge > max!))) throw new Error(`${model} 素材尺寸或宽高比超出范围`);
       if (width === undefined || height === undefined) continue;
@@ -258,6 +274,32 @@ function buildVideoRequest(
   const frame = ["first-frame", "last-frame", "first-last-frame"].includes(mode);
   const urls = (items: ProviderVideoSource[]) => items.map((item) => toRemoteMediaUrl(model, item, allowPendingSources));
   const imageUrls = urls(images), videoUrls = urls(videos), audioUrls = urls(audios);
+  if (model === "magi-2") {
+    const text = prompt.trim();
+    if (!text || Array.from(text).length > 15000) throw new Error("Magi-2 提示词须为 1–15000 个字符");
+    const seconds = parameters.seconds ?? 5;
+    const duration = typeof seconds === "number" || typeof seconds === "string" ? Number(seconds) : NaN;
+    if (!Number.isInteger(duration) || duration < 4 || duration > 30) throw new Error("Magi-2 时长须为 4–30 的整数秒");
+    if (String(parameters.resolution ?? "1080p").toLowerCase() !== "1080p") throw new Error("Magi-2 固定输出 1080p");
+    const size = frame && parameters.size === "adaptive" ? "auto" : String(parameters.size ?? (frame ? "auto" : "16:9"));
+    const ratios: readonly string[] = frame ? ["auto", ...standardRatios] : miniMaxRatios;
+    if (!ratios.includes(size)) throw new Error(`Magi-2 当前模式支持的比例为 ${ratios.join("、")}`);
+    if (parameters.watermark === true || parameters.outputFormat) throw new Error("Magi-2 不支持水印或自定义输出格式");
+    const body: Record<string, unknown> = { model, prompt: text, duration, resolution: "1080p", aspect_ratio: size, generate_audio: true };
+    for (const [value, field] of [[parameters.generateAudio, "generate_audio"], [parameters.enhancePrompt, "enhance_prompt"], [parameters.nsfwCheck, "nsfw_check"]] as const) {
+      if (value === undefined) continue;
+      if (typeof value !== "boolean") throw new Error(`Magi-2 ${field} 参数须为布尔值`);
+      body[field] = value;
+    }
+    const seed = parseVideoSeed(parameters.seed);
+    if (seed !== undefined && (seed < -1 || seed > 2147483647)) throw new Error("Magi-2 随机种子须在 -1–2147483647 之间");
+    if (seed !== undefined) body.seed = seed;
+    if (mode === "reference") body.omni_reference_task_type = "reference";
+    if (images.length) body.image_urls = imageUrls;
+    if (videos.length) body.video_urls = videoUrls;
+    if (audios.length) body.audio_urls = audioUrls;
+    return { body, duration, resolution: "1080p", size, mode };
+  }
   if (model === "gemini-omni-1.2-flash") {
     if (!prompt.trim()) throw new Error("Video prompt is required");
     const maxDuration = mode === "first-last-frame" || mode === "extend" ? 10 : 15;

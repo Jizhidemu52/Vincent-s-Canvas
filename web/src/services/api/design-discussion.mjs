@@ -202,9 +202,10 @@ function createLegacyTaskController({ api, storage, ownerId, projectId = "canvas
                 if (input.designRecord) validateDesignRecord(input.designRecord);
                 let parameters;
                 if (video) {
-                    const { videoModelRequestParameters, videoReferenceError, resolveVideoMode } = await import("../../lib/video-model-parameters.ts");
-                    const config = { model: model.modelId, videoModel: model.modelId, videoMode: input.references.length === 1 ? "first-frame" : input.references.length ? "reference" : "text", size: "adaptive", vquality: "720p", videoSeconds: String(input.videoSeconds || 6), videoGenerateAudio: "false", videoWatermark: "false", videoSeed: "", videoOutputFormat: "mp4" };
+                    const { getVideoModelParameterSpec, videoModelRequestParameters, videoReferenceError, resolveVideoMode } = await import("../../lib/video-model-parameters.ts");
                     const parameterModel = model.parameterModelId ?? model.modelId;
+                    const spec = getVideoModelParameterSpec(model.modelId, parameterModel);
+                    const config = { model: model.modelId, videoModel: model.modelId, videoMode: input.references.length === 1 ? "first-frame" : input.references.length ? "reference" : "text", size: "adaptive", vquality: "720p", videoSeconds: String(input.videoSeconds || 6), videoGenerateAudio: String(spec?.defaultAudio ?? false), videoWatermark: "false", videoSeed: "", videoOutputFormat: "mp4" };
                     const issue = videoReferenceError(config, input.references, [], [], undefined, false, parameterModel);
                     if (issue) throw new Error(issue);
                     const mode = resolveVideoMode(config, input.references.length, 0, 0, undefined, parameterModel);

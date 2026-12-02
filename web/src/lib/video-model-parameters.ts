@@ -13,6 +13,8 @@ type VideoConfig = Pick<AiConfig, "model" | "videoModel" | VideoModelParameterKe
 export type VideoModelParameterSpec = {
     seconds: readonly [number, number];
     defaultSeconds?: number;
+    defaultAudio?: boolean;
+    frameSizes?: readonly string[];
     modeSeconds?: Partial<Record<VideoMode, readonly [number, number]>>;
     resolutions: readonly string[];
     sizes: readonly string[];
@@ -49,6 +51,17 @@ const standardRatios = ["16:9", "9:16", "1:1", "4:3", "3:4"] as const;
 // advanced-media adapter scope recorded in docs/manual/video-model-parameters.md.
 // Contract tests also check that UI selections reach the provider unchanged.
 const specifications: Record<string, VideoModelParameterSpec> = {
+    "magi-2": {
+        seconds: [4, 30], defaultSeconds: 5, resolutions: ["1080p"], sizes: [...standardRatios, "21:9"],
+        frameSizes: ["adaptive", ...standardRatios], supportsAudio: true, defaultAudio: true,
+        supportsWatermark: false, supportsAutoDuration: false, supportsSeed: true, seedMaximum: 2147483647,
+        defaultResolution: "1080p", defaultSize: "16:9",
+        modes: ["auto", "text", "first-frame", "first-last-frame", "reference"],
+        maxImages: 10, maxVideos: 5, maxAudios: 5, videoMaxMB: 200,
+        videoDuration: [2, 30], videoTotalSeconds: 30, audioDuration: [2, 30], audioTotalSeconds: 30,
+        imageInputHint: "自动模式下，1 张图作为首帧，2 张图作为首尾帧。选择多素材参考可将图片作为外观参考，最多 10 张。",
+        mediaHint: "可参考最多 5 段视频和 5 段音频，每段 2–30 秒，视频和音频各自总长最多 30 秒。",
+    },
     "MiniMax-H3": {
         seconds: [4, 15], resolutions: ["768P", "2K"], sizes: ["21:9", ...standardRatios],
         supportsAudio: false, supportsWatermark: true, supportsAutoDuration: false,
@@ -136,9 +149,12 @@ export function isGeminiOmniVideoConfig(config: Pick<AiConfig, "model" | "videoM
 }
 
 /** Apply the selected model's default only when this draft/node has no saved duration. */
-export function withVideoDurationDefault(config: AiConfig, savedSeconds?: string): AiConfig {
-    const seconds = getVideoModelParameterSpec(config)?.defaultSeconds;
-    return seconds && !savedSeconds?.trim() ? { ...config, videoSeconds: String(seconds) } : config;
+export function withVideoModelDefaults(config: AiConfig, savedSeconds?: string, savedAudio?: string): AiConfig {
+    const spec = getVideoModelParameterSpec(config);
+    return { ...config,
+        ...(spec?.defaultSeconds && !savedSeconds?.trim() ? { videoSeconds: String(spec.defaultSeconds) } : {}),
+        ...(spec?.defaultAudio !== undefined && !savedAudio ? { videoGenerateAudio: String(spec.defaultAudio) } : {}),
+    };
 }
 
 export function videoDurationBounds(spec: VideoModelParameterSpec, mode?: string): readonly [number, number] {
@@ -159,6 +175,10 @@ export function videoAspectRatioFollowsImage(config: Pick<AiConfig, "model" | "v
     return model === "happyhorse-1.1" && referenceCount === 1 && imageMode !== "reference" && imageMode !== "text";
 }
 
+export function videoSizeOptions(spec: VideoModelParameterSpec, mode?: string) {
+    return mode?.includes("frame") && spec.frameSizes ? spec.frameSizes : spec.sizes;
+}
+
 export function normalizeVideoModelConfig(config: VideoConfig, freshParameterModelId?: string | null, resolvedMode?: string): Pick<AiConfig, VideoModelParameterKey> {
     const current = { size: config.size, vquality: config.vquality, videoSeconds: config.videoSeconds, videoMode: config.videoMode || "auto", videoGenerateAudio: config.videoGenerateAudio, videoWatermark: config.videoWatermark, videoSeed: config.videoSeed || "", videoOutputFormat: config.videoOutputFormat || "mp4" };
     const spec = getVideoModelParameterSpec(config, freshParameterModelId);
@@ -176,7 +196,7 @@ export function normalizeVideoModelConfig(config: VideoConfig, freshParameterMod
     const edit = actualMode === "edit";
     return {
         videoMode,
-        size: lockRatio ? "adaptive" : spec.sizes.includes(size) ? size : spec.defaultSize,
+        size: lockRatio ? "adaptive" : videoSizeOptions(spec, actualMode).includes(size) ? size : spec.frameSizes && actualMode.includes("frame") ? "adaptive" : spec.defaultSize,
         vquality: spec.resolutions.find((option) => option.toUpperCase() === resolution) || spec.defaultResolution,
         videoSeconds: edit ? "-1" : String(validSeconds ? seconds : spec.defaultSeconds ?? 5),
         videoGenerateAudio: String(spec.nativeAudio || (spec.supportsAudio && config.videoGenerateAudio !== "false")),
@@ -194,11 +214,13 @@ export function videoModelRequestParameters(config: VideoConfig, freshParameterM
     const durationError = omni ? omniDurationError(config, spec, actualMode) : "";
     if (durationError) throw new Error(durationError);
     const normalized = normalizeVideoModelConfig(config, freshParameterModelId, resolvedMode);
-    const seed = spec.supportsSeed ? parseVideoSeed(normalized.videoSeed, spec.seedMaximum) : undefined;
+    const magi = videoParameterModelId(config, freshParameterModelId) === "magi-2";
+    const randomSeed = magi && normalized.videoSeed.trim() === "-1";
+    const seed = spec.supportsSeed && !randomSeed ? parseVideoSeed(normalized.videoSeed, spec.seedMaximum) : undefined;
     return {
         videoMode: normalized.videoMode,
         ...(omni && actualMode === "edit" ? {} : { seconds: Number(normalized.videoSeconds) }),
-        size: normalized.size,
+        size: magi && normalized.size === "adaptive" ? "auto" : normalized.size,
         resolution: normalized.vquality,
         ...(spec.supportsAudio ? { generateAudio: normalized.videoGenerateAudio === "true" } : {}),
         ...(spec.supportsWatermark ? { watermark: normalized.videoWatermark === "true" } : {}),
@@ -215,6 +237,7 @@ export function resolveVideoMode(config: Pick<AiConfig, "model" | "videoModel" |
     const model = videoParameterModelId(config, freshParameterModelId);
     const requested = config.videoMode || legacyMode || "auto";
     if (requested !== "auto") return requested as VideoMode;
+    if (model === "magi-2") return videos || audios || images > 2 ? "reference" : images === 2 ? "first-last-frame" : images ? "first-frame" : "text";
     if (model === "wan2.7") return videos ? "extend" : images > 1 ? "first-last-frame" : images ? "first-frame" : "text";
     if (model === "gemini-omni-1.2-flash") return videos ? "edit" : images > 1 ? "reference" : images ? "first-frame" : "text";
     if (isSeedanceVideoModel(model)) return images || videos || audios ? "reference" : "text";
@@ -271,12 +294,12 @@ export function videoReferenceError(config: Pick<AiConfig, "model" | "videoModel
             }
             if (kind === "视频") {
                 const video = item as ReferenceVideo;
-                if (!omni && video.width && video.height) {
+                if (!omni && model !== "magi-2" && video.width && video.height) {
                     if (!validDimensions(video.width, video.height, sizeBounds)) return `${label} 宽高或比例不符合模型要求（边长 ${sizeBounds[0]}–${sizeBounds[1]}px，比例 ${sizeBounds[2]}–${sizeBounds[3]}）`;
                     if (isSeedanceVideoModel(model) && (video.width * video.height < 409600 || video.width * video.height > 8295044)) return `${label} 像素总量需在 409600–8295044 之间`;
                 }
                 const minFps = model === "MiniMax-H3" ? 23.976 : 24;
-                if (!omni && model !== "wan2.7" && video.fps !== undefined && (video.fps < minFps || video.fps > 60)) return `${label} 帧率需在 ${minFps}–60 FPS 之间`;
+                if (!omni && model !== "magi-2" && model !== "wan2.7" && video.fps !== undefined && (video.fps < minFps || video.fps > 60)) return `${label} 帧率需在 ${minFps}–60 FPS 之间`;
             }
         }
         if (sum > total * 1000) return `参考${kind}总时长不能超过 ${total} 秒`;

@@ -47,7 +47,7 @@ import { canvasThemes } from "@/lib/canvas-theme";
 import { deploymentFeatures } from "@/lib/deployment-features";
 import { formatBytes, formatDuration } from "@/lib/image-utils";
 import { type HappyHorseMode } from "@/lib/happyhorse-video";
-import { getVideoModelParameterSpec, normalizeVideoModelConfig, resolveVideoMode, videoReferenceError, withVideoDurationDefault } from "@/lib/video-model-parameters";
+import { getVideoModelParameterSpec, resolveVideoMode, videoReferenceError, withVideoModelDefaults } from "@/lib/video-model-parameters";
 import { readReferenceMediaFile } from "@/lib/video-reference-files";
 import { createLatestVideoPreview, hydrateVideoLogMedia } from "./video-log-media";
 import { completedVideoTaskDurationMs } from "./video-task-duration";
@@ -242,7 +242,9 @@ function VideoGenerationWorkspace() {
     const model = effectiveConfig.videoModel || effectiveConfig.model;
     const allowRawPrompt = configuredTools.find(tool => tool.toolKey === "video")?.allowRawPrompt === true;
     const planning = !(allowRawPrompt && rawPrompt);
-    const videoConfig = motionVideoConfig(buildVideoConfig(withVideoDurationDefault(effectiveConfig, draftConfig.videoSeconds), model), motion, { images: references.length, videos: videoReferences.length, audios: audioReferences.length }, planning);
+    const modelDefaults = withVideoModelDefaults({ ...effectiveConfig, model, videoModel: model }, draftConfig.videoSeconds, draftConfig.videoGenerateAudio);
+    const activeMotion = getVideoModelParameterSpec(model)?.defaultAudio && !draftConfig.videoGenerateAudio && motion.audio === "none" ? { ...motion, audio: "ambient" } : motion;
+    const videoConfig = motionVideoConfig(modelDefaults, activeMotion, { images: references.length, videos: videoReferences.length, audios: audioReferences.length }, planning);
     const modelSpec = getVideoModelParameterSpec(model);
     const selectedMode = effectiveConfig.videoMode;
     const maxImageReferences = modelSpec?.nativeAudio ? modelSpec.maxImages : selectedMode === "first-frame" || selectedMode === "last-frame" ? 1 : selectedMode === "first-last-frame" ? 2 : modelSpec?.maxImages || 0;
@@ -506,7 +508,7 @@ function VideoGenerationWorkspace() {
             message.error(displayNotice(uiText(validationError)));
             return null;
         }
-        return snapshotVideoRequest({ text, ...(planning ? { promptInput: createVideoMotionInput(text, motion, videoConfig, { images: references.length, videos: videoReferences.length, audios: audioReferences.length }) } : {}), config: videoConfig, references, videoReferences, audioReferences });
+        return snapshotVideoRequest({ text, ...(planning ? { promptInput: createVideoMotionInput(text, activeMotion, videoConfig, { images: references.length, videos: videoReferences.length, audios: audioReferences.length }) } : {}), config: videoConfig, references, videoReferences, audioReferences });
     };
 
     const retryResult = async (result: GenerationResult) => {
@@ -941,7 +943,7 @@ function VideoGenerationWorkspace() {
                                 </div>
                             </details>
 
-                            {planning ? <MobileOptions label="动效设置"><VideoMotionPanel value={motion} onChange={setMotion} disabled={!draftReady} nativeAudio={modelSpec?.nativeAudio} /></MobileOptions> : null}
+                            {planning ? <MobileOptions label="动效设置"><VideoMotionPanel value={activeMotion} onChange={value => { setMotion(value); if (value.audio !== activeMotion.audio) updateConfig("videoGenerateAudio", String(value.audio !== "none")); }} disabled={!draftReady} nativeAudio={modelSpec?.nativeAudio} /></MobileOptions> : null}
                             <div>
                                 <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
                                     <span className="shrink-0 text-base font-semibold">{uiText(planning ? "想要的效果（可选）" : "视频提示词")}</span>
@@ -1394,15 +1396,6 @@ function buildLog({
         task,
         video,
         error,
-    };
-}
-
-function buildVideoConfig(config: AiConfig, model: string): AiConfig {
-    return {
-        ...config,
-        model,
-        videoModel: model,
-        ...normalizeVideoModelConfig({ ...config, model, videoModel: model }),
     };
 }
 

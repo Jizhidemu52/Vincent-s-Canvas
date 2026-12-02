@@ -55,6 +55,7 @@ describe("APIMart video model requests", () => {
       "gemini-omni-1.2-flash",
       "wan2.7",
       "happyhorse-1.1",
+      "magi-2",
     ]);
   });
 

@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { VideoSettingsPanel, videoDurationOptions, videoSecondsLabel } from "@/components/video-settings-panel";
 import { CanvasVideoSettingsPopover } from "@/components/canvas/canvas-video-settings-popover";
 import { canvasThemes } from "@/lib/canvas-theme";
-import { getVideoModelParameterSpec, normalizeVideoModelConfig, resolveVideoMode, videoModelRequestParameters, videoReferenceError, withVideoDurationDefault } from "@/lib/video-model-parameters";
+import { getVideoModelParameterSpec, normalizeVideoModelConfig, resolveVideoMode, videoModelRequestParameters, videoReferenceError, withVideoModelDefaults } from "@/lib/video-model-parameters";
 import { createVideoMotionInput, motionVideoConfig } from "@/pages/video/video-motion";
 import { VideoMotionPanel } from "@/pages/video/video-motion-panel";
 import { createVideoGenerationTask } from "@/services/api/video";
@@ -27,9 +27,9 @@ describe("Gemini Omni frontend model contract", () => {
         expect(normalizeVideoModelConfig({ ...config, videoSeconds: "5", vquality: "2160p", size: "9:16" })).toMatchObject({ videoSeconds: "5", vquality: "4k", size: "9:16" });
         expect(normalizeVideoModelConfig({ ...config, model: "doubao-seedance-2.5", videoModel: "doubao-seedance-2.5" })).toMatchObject({ videoSeconds: "5", vquality: "720p" });
         expect(spec).toMatchObject({ seconds: [3, 15], maxImages: 10, maxVideos: 1, maxAudios: 0, supportsAudio: false, supportsWatermark: false, supportsAutoDuration: false });
-        expect(withVideoDurationDefault({ ...config, videoSeconds: "5" }).videoSeconds).toBe("10");
-        expect(withVideoDurationDefault({ ...config, videoSeconds: "8" }, "8").videoSeconds).toBe("8");
-        expect(withVideoDurationDefault({ ...defaultConfig, model: "doubao-seedance-2.5" }).videoSeconds).toBe("5");
+        expect(withVideoModelDefaults({ ...config, videoSeconds: "5" }).videoSeconds).toBe("10");
+        expect(withVideoModelDefaults({ ...config, videoSeconds: "8" }, "8").videoSeconds).toBe("8");
+        expect(withVideoModelDefaults({ ...defaultConfig, model: "doubao-seedance-2.5" }).videoSeconds).toBe("5");
     });
 
     test("only documented model parameters reach a text request", () => {

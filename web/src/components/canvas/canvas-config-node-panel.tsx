@@ -16,6 +16,7 @@ import { useBusinessConfigStore } from "@/stores/use-business-config-store";
 import { resolveCapabilityModel } from "@/lib/model-picker-options";
 import { CanvasImageSettingsPopover } from "./canvas-image-settings-popover";
 import { CanvasAudioSettingsPopover, type CanvasAudioSettingKey } from "./canvas-audio-settings-popover";
+import { withVideoModelDefaults } from "@/lib/video-model-parameters";
 import { CanvasVideoSettingsPopover } from "./canvas-video-settings-popover";
 import type { CanvasGenerationMode, CanvasNodeData, CanvasNodeMetadata } from "@/types/canvas";
 import { canvasToolKey, useToolConfig, useToolEnabled } from "@/hooks/use-tool-config";
@@ -67,7 +68,8 @@ export function CanvasConfigNodePanel({ node, isRunning, templateTaskCount = 0, 
     let toolKey = canvasToolKey(mode, hasImages, imageModelProfile(selectedModel, businessModels).kind);
     const initialToolKey = toolKey;
     let imageModelIsBound = false;
-    let config = useToolConfig(buildNodeConfig(globalConfig, node, mode, selectedModel), toolKey);
+    const boundConfig = useToolConfig(buildNodeConfig(globalConfig, node, mode, selectedModel), toolKey);
+    let config = mode === "video" ? withVideoModelDefaults(boundConfig, node.metadata?.seconds, node.metadata?.generateAudio) : boundConfig;
     let routingError = "";
     if (mode === "image" && businessConfigStatus === "ready") {
         try {

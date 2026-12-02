@@ -327,6 +327,7 @@ export function StudioPanel({
                   ? (item.parameterModelId || item.modelId) === "seedance-2-5-flash"
                   : item.imageParameterProfile === "seedream55",
           ) || models[0];
+    const magiVideo = video && (chosenModel?.parameterModelId || chosenModel?.modelId) === "magi-2";
     const batch = session.proposalBatch;
     const stale = batch && batch.fingerprint !== fingerprint(session);
     const taskProgress = tasks.map((task) => `${task.id}:${task.status}:${task.resultUrls.length}`).join("|");
@@ -1292,7 +1293,7 @@ export function StudioPanel({
                                         value={session.videoSeconds || 6}
                                         onChange={(event) => update({ videoSeconds: Number(event.target.value) })}
                                     >
-                                        {[4, 5, 6, 8, 10, 15].map((seconds) => (
+                                        {(magiVideo ? Array.from({ length: 27 }, (_, i) => i + 4) : [4, 5, 6, 8, 10, 15]).map((seconds) => (
                                             <option key={seconds} value={seconds}>
                                                 {seconds}
                                             </option>
@@ -1305,8 +1306,7 @@ export function StudioPanel({
                 </div>
                 {video && (
                     <p className="studio-help">
-                        视频默认
-                        720p、无生成音轨；单图作首帧，多图作参考。实际规格按所选模型核验，素材不符合时不会提交。
+                        {magiVideo ? "1080p 有声视频。单图作首帧，多图共同引导画面。" : "单图作首帧，多图作参考。视频规格按所选模型核验。"}
                     </p>
                 )}
                 <div className="studio-send">

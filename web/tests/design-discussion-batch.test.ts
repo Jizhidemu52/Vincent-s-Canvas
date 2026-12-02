@@ -199,6 +199,12 @@ describe("independent design generation slots", () => {
 });
 
 describe("design discussion video generation", () => {
+    test("Magi-2 first-frame proposals keep adaptive ratio, sound and requested duration", async () => {
+        const magi = { ...videoModel, parameterModelId: "magi-2" };
+        const run = fixture({ catalog: { ...catalog, models: [magi] } });
+        await run.controller.start(generationInput({ mediaKind: "video", references: [reference], modelId: magi.id, videoSeconds: 29 }));
+        expect(run.posts()[0].body?.parameters).toMatchObject({ seconds: 29, resolution: "1080p", size: "auto", videoMode: "first-frame", generateAudio: true });
+    });
     test("a camera plan cannot drop the garment counts before the Flash task is submitted", async () => {
         const run = fixture();
         const userText = "图1是唯一服装。生成6秒视频。保持棕米配色、立领、门襟四颗按扣、两个斜口袋各一颗按扣、肩片、矩形袖片及针织纹理不变。全程衣服完整。";
