@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DEFAULT_CANVAS_IMAGE_MODEL, DEFAULT_IMAGE_MODEL, preferredImageModel } from "@/lib/default-image-model";
 import { resolveCapabilityModel } from "@/lib/model-picker-options";
@@ -15,8 +15,8 @@ const models = [
     { id: "mark-gpt2", modelId: "mark-gpt2", name: "aplmart-gpt2", capabilities: ["generate", "edit"], creditCost: 0, rmbCost: 0 },
     { id: "mark-flare26", modelId: "mark-flare26", name: "aplmart-gpt2.6-flare", capabilities: ["generate", "edit"], creditCost: 0, rmbCost: 0 },
 ];
-const originalConfig = useConfigStore.getState();
-const originalBusiness = useBusinessConfigStore.getState();
+const originalConfig = { ...useConfigStore.getState() };
+const originalBusiness = { ...useBusinessConfigStore.getState() };
 const configInitialState = useConfigStore.getInitialState();
 const originalConfigInitial = { ...configInitialState };
 const businessInitialState = useBusinessConfigStore.getInitialState();
@@ -26,6 +26,13 @@ afterEach(() => {
     useBusinessConfigStore.setState(originalBusiness);
     Object.assign(configInitialState, originalConfigInitial);
     Object.assign(businessInitialState, originalBusinessInitial);
+});
+
+afterAll(() => {
+    expect(useBusinessConfigStore.getState().models).toBe(originalBusiness.models);
+    expect(useBusinessConfigStore.getInitialState().models).toBe(originalBusinessInitial.models);
+    expect(useConfigStore.getState().config).toBe(originalConfig.config);
+    expect(useConfigStore.getInitialState().config).toBe(originalConfigInitial.config);
 });
 
 describe("APIMart GPT2.6 Flare default selection", () => {

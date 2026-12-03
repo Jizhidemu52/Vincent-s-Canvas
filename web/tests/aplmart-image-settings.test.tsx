@@ -10,7 +10,7 @@ import { defaultConfig } from "@/stores/use-config-store";
 import { useBusinessConfigStore } from "@/stores/use-business-config-store";
 import { canvasThemes } from "@/lib/canvas-theme";
 
-const original = useBusinessConfigStore.getState();
+const original = { ...useBusinessConfigStore.getState() };
 const initial = useBusinessConfigStore.getInitialState();
 const initialModels = initial.models;
 afterEach(() => { useBusinessConfigStore.setState(original); initial.models = initialModels; });

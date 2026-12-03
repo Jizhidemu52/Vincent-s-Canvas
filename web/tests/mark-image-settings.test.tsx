@@ -12,7 +12,7 @@ import { canvasThemes } from "@/lib/canvas-theme";
 import { buildAgentGenerationPlan, normalizeAgentImageSettings, type AgentGenerationSettings } from "@/lib/agent-direct-generation";
 import { onlineAgentConfig, onlineAgentMediaSettings } from "@/lib/canvas/online-agent-execution";
 
-const original = useBusinessConfigStore.getState();
+const original = { ...useBusinessConfigStore.getState() };
 const initial = useBusinessConfigStore.getInitialState();
 const initialModels = initial.models;
 afterEach(() => { useBusinessConfigStore.setState(original); initial.models = initialModels; });

@@ -2706,10 +2706,11 @@ async function pollVideoProviderTask(model: SupportedVideoModelId, taskId: strin
   const deadline = model === "kling-v4-flash" ? Infinity : Date.now() + 20 * 60_000;
   while (Date.now() < deadline) {
     await Bun.sleep(2_000);
-    const statusResponse = await queryProviderTaskStatus(
-      `${provider.baseUrl}${videoTaskStatusPath(taskId)}`,
-      { authorization: `Bearer ${provider.apiKey}` },
-    ).catch(() => { throw new Error(`${model} status check failed: 无法连接上游，可恢复查询原任务`); });
+    const url = `${provider.baseUrl}${videoTaskStatusPath(taskId)}`;
+    const headers = { authorization: `Bearer ${provider.apiKey}` };
+    const statusResponse = model === "kling-v4-flash"
+      ? await queryProviderTaskStatus(url, headers).catch(() => { throw new Error(`${model} status check failed: 无法连接上游，可恢复查询原任务`); })
+      : await fetch(url, { headers, signal: AbortSignal.timeout(60_000) });
     if (!statusResponse.ok)
       throw new Error(
         `${model} status check failed: ${statusResponse.status}`,

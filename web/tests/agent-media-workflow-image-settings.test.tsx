@@ -8,7 +8,7 @@ import { canvasThemes } from "@/lib/canvas-theme";
 import { defaultConfig } from "@/stores/use-config-store";
 import { useBusinessConfigStore } from "@/stores/use-business-config-store";
 
-const original = useBusinessConfigStore.getState();
+const original = { ...useBusinessConfigStore.getState() };
 const initial = useBusinessConfigStore.getInitialState();
 const initialModels = initial.models;
 afterEach(() => { useBusinessConfigStore.setState(original); initial.models = initialModels; });
