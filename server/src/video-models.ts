@@ -1,4 +1,5 @@
 import { isApiMartImageMimeType, isPublicHttpUrl } from "./apimart-upload";
+import { buildKlingRequest, klingRatios, validateKlingMedia } from "./kling-video";
 import { parseVideoSeed } from "../../shared/video-output";
 import { isSeedanceVideoModel } from "../../shared/video-model-identity";
 
@@ -10,6 +11,7 @@ export const supportedVideoModelIds = [
   "wan2.7",
   "happyhorse-1.1",
   "magi-2",
+  "kling-v4-flash",
 ] as const;
 
 export type SupportedVideoModelId = (typeof supportedVideoModelIds)[number];
@@ -43,6 +45,8 @@ export type VideoMode = "auto" | "text" | "first-frame" | "last-frame" | "first-
 
 export type VideoProviderParameters = {
   seconds?: unknown;
+  duration?: unknown;
+  audioSetting?: unknown;
   size?: unknown;
   resolution?: unknown;
   watermark?: unknown;
@@ -57,6 +61,8 @@ export type VideoProviderParameters = {
 
 export type ProviderVideoRequest = {
   body: Record<string, unknown>;
+  billingSeconds?: number;
+  billingSku?: string;
   duration: number;
   resolution: string;
   size: string;
@@ -68,6 +74,10 @@ const miniMaxRatios = ["21:9", ...standardRatios] as const;
 const seedanceRatios = ["16:9", "4:3", "1:1", "3:4", "9:16", "21:9", "adaptive"] as const;
 
 export const videoModelCapabilities: Record<SupportedVideoModelId, VideoModelCapability> = {
+  "kling-v4-flash": {
+    model: "kling-v4-flash", seconds: [3, 20], resolutions: ["720p"], sizes: klingRatios,
+    minImages: 0, maxImages: 10, firstFrameRequired: false, supportsAudio: false, supportsWatermark: false,
+  },
   "magi-2": {
     model: "magi-2",
     seconds: [4, 30],
@@ -170,6 +180,7 @@ export function videoSourceMetadata(metadata: Record<string, unknown> | undefine
 export function resolveVideoMode(model: SupportedVideoModelId, parameters: VideoProviderParameters, sources: ProviderVideoSource[]): Exclude<VideoMode, "auto"> {
   const explicit = parameters.videoMode ?? (model === "happyhorse-1.1" ? parameters.happyHorseMode : undefined);
   const allowed: Record<SupportedVideoModelId, VideoMode[]> = {
+    "kling-v4-flash": ["auto", "text", "first-frame", "reference", "edit", "extend"],
     "magi-2": ["auto", "text", "first-frame", "first-last-frame", "reference"],
     "MiniMax-H3": ["auto", "text", "first-frame", "last-frame", "first-last-frame", "reference"],
     "doubao-seedance-2.5": ["auto", "text", "first-frame", "first-last-frame", "reference", "edit", "extend"],
@@ -200,7 +211,8 @@ export function validateVideoSources(model: SupportedVideoModelId, parameters: V
   const capability = getVideoModelCapability(model);
   const omni = model === "gemini-omni-1.2-flash";
   if (images.length > capability.maxImages) throw new Error(model === "wan2.7" ? "wan2.7 accepts one first frame or a first and last frame" : `${model} accepts up to ${capability.maxImages} image references`);
-  const videoLimit = model === "MiniMax-H3" ? 3 : (model === "seedance-2-5-flash" || model === "magi-2") ? 5 : model === "doubao-seedance-2.5" ? 10 : model === "wan2.7" || omni ? 1 : 0;
+  const kling = model === "kling-v4-flash";
+  const videoLimit = model === "MiniMax-H3" ? 3 : (model === "seedance-2-5-flash" || model === "magi-2" || kling) ? 5 : model === "doubao-seedance-2.5" ? 10 : model === "wan2.7" || omni ? 1 : 0;
   const audioLimit = model === "MiniMax-H3" ? 3 : (model === "seedance-2-5-flash" || model === "magi-2") ? 5 : model === "doubao-seedance-2.5" ? 10 : model === "wan2.7" ? 1 : 0;
   if (videos.length > videoLimit || audios.length > audioLimit) throw new Error(`${model} 最多支持 ${videoLimit} 个视频和 ${audioLimit} 个音频素材`);
   if (mode === "text" && (images.length || videos.length || (audios.length && model !== "wan2.7"))) throw new Error(`${model} text mode does not accept images or reference media`);
@@ -213,6 +225,7 @@ export function validateVideoSources(model: SupportedVideoModelId, parameters: V
   if (["edit", "extend"].includes(mode) && !videos.length) throw new Error("编辑或续写模式至少需要一个视频");
   if (model === "wan2.7" && mode === "extend" && (images.length > 1 || audios.length)) throw new Error("Wan 续写仅允许一个视频和可选的一张尾帧，不可搭配音频或首帧");
   if (model === "wan2.7" && mode === "extend" && videos.some((video) => video.durationMs !== undefined && video.durationMs >= Number(parameters.seconds ?? 5) * 1000)) throw new Error("Wan 续写的输出总时长必须大于源视频时长，请增加生成时长");
+  if (kling) validateKlingMedia(mode, images, videos);
   for (const source of sources) {
     const image = source.mimeType.startsWith("image/");
     const video = source.mimeType.startsWith("video/");
@@ -226,7 +239,7 @@ export function validateVideoSources(model: SupportedVideoModelId, parameters: V
     for (const key of ["durationMs", "width", "height", "fps"] as const) {
       if (source[key] !== undefined && (!Number.isFinite(source[key]) || source[key]! <= 0)) throw new Error(`素材 ${key} 必须是有效正数`);
     }
-    if (!image && source.durationMs !== undefined) {
+    if (!kling && !image && source.durationMs !== undefined) {
       if (omni) {
         if (source.durationMs > 15000) throw new Error("Gemini Omni 参考视频时长不得超过 15 秒");
       } else {
@@ -238,8 +251,8 @@ export function validateVideoSources(model: SupportedVideoModelId, parameters: V
     const { width, height } = source;
     if (image && model === "happyhorse-1.1" && mode === "first-frame" && width !== undefined && height !== undefined && (Math.min(width, height) < 300 || width / height < 0.4 || width / height > 2.5)) throw new Error("HappyHorse 首帧短边至少 300px，宽高比需在 0.4–2.5 之间");
     if (image && model === "happyhorse-1.1" && mode === "reference" && width !== undefined && height !== undefined && (width / height < 0.4 || width / height > 2.5)) throw new Error("HappyHorse 参考图宽高比需在 0.4–2.5 之间");
-    if (video && model !== "wan2.7" && model !== "magi-2" && !omni && source.fps !== undefined && (source.fps < (model === "MiniMax-H3" ? 23.976 : 24) || source.fps > 60)) throw new Error(`${model} 视频帧率不符合要求`);
-    if (!omni && model !== "magi-2" && (video || (image && (model === "MiniMax-H3" || isSeedanceVideoModel(model))))) {
+    if (!kling && video && model !== "wan2.7" && model !== "magi-2" && !omni && source.fps !== undefined && (source.fps < (model === "MiniMax-H3" ? 23.976 : 24) || source.fps > 60)) throw new Error(`${model} 视频帧率不符合要求`);
+    if (!kling && !omni && model !== "magi-2" && (video || (image && (model === "MiniMax-H3" || isSeedanceVideoModel(model))))) {
       const [min, max, minRatio, maxRatio] = model === "MiniMax-H3" ? [256, 5760, 0.4, 2.5] : model === "wan2.7" ? [240, 4096, 0.125, 8] : [300, 6000, 0.4, 2.5];
       if ([width, height].some((edge) => edge !== undefined && (edge < min! || edge > max!))) throw new Error(`${model} 素材尺寸或宽高比超出范围`);
       if (width === undefined || height === undefined) continue;
@@ -249,7 +262,7 @@ export function validateVideoSources(model: SupportedVideoModelId, parameters: V
   }
   for (const group of [videos, audios]) {
     const total = group.reduce((sum, source) => sum + (source.durationMs || 0), 0);
-    if (total > (model === "MiniMax-H3" ? 15000 : 30000)) throw new Error("参考素材总时长超出模型限制");
+    if (!kling && total > (model === "MiniMax-H3" ? 15000 : 30000)) throw new Error("参考素材总时长超出模型限制");
   }
   return { images, videos, audios, mode };
 }
@@ -274,6 +287,7 @@ function buildVideoRequest(
   const frame = ["first-frame", "last-frame", "first-last-frame"].includes(mode);
   const urls = (items: ProviderVideoSource[]) => items.map((item) => toRemoteMediaUrl(model, item, allowPendingSources));
   const imageUrls = urls(images), videoUrls = urls(videos), audioUrls = urls(audios);
+  if (model === "kling-v4-flash") return buildKlingRequest(prompt, parameters, mode, imageUrls, videoUrls, videos);
   if (model === "magi-2") {
     const text = prompt.trim();
     if (!text || Array.from(text).length > 15000) throw new Error("Magi-2 提示词须为 1–15000 个字符");
@@ -385,12 +399,13 @@ export function preflightVideoProviderRequest(
   return {
     request,
     normalized: {
-      seconds: request.duration,
+      seconds: model === "kling-v4-flash" && request.mode === "edit" && request.body.duration === undefined ? null : request.duration,
       resolution: request.resolution,
       size: request.size,
       referenceCount: sources.length,
       videoMode: request.mode,
-      upstreamBillingSeconds: omni ? request.duration : (request.duration === -1 ? 30 : request.duration) + (isSeedanceVideoModel(model) ? sources.filter((source) => source.mimeType.startsWith("video/")).reduce((total, source) => total + (source.durationMs || 0) / 1000, 0) : 0),
+      ...(request.billingSku ? { upstreamBillingSku: request.billingSku } : {}),
+      upstreamBillingSeconds: request.billingSeconds ?? (omni ? request.duration : (request.duration === -1 ? 30 : request.duration) + (isSeedanceVideoModel(model) ? sources.filter((source) => source.mimeType.startsWith("video/")).reduce((total, source) => total + (source.durationMs || 0) / 1000, 0) : 0)),
       ...(omni ? { upstreamDepositSeconds: hasVideo ? 15 : Math.max(10, request.duration) } : {}),
     },
   };

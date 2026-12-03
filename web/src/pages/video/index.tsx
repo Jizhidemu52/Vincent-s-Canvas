@@ -47,7 +47,7 @@ import { canvasThemes } from "@/lib/canvas-theme";
 import { deploymentFeatures } from "@/lib/deployment-features";
 import { formatBytes, formatDuration } from "@/lib/image-utils";
 import { type HappyHorseMode } from "@/lib/happyhorse-video";
-import { getVideoModelParameterSpec, resolveVideoMode, videoReferenceError, withVideoModelDefaults } from "@/lib/video-model-parameters";
+import { klingFirstFramePromptOptional, getVideoModelParameterSpec, resolveVideoMode, videoReferenceError, withVideoModelDefaults } from "@/lib/video-model-parameters";
 import { readReferenceMediaFile } from "@/lib/video-reference-files";
 import { createLatestVideoPreview, hydrateVideoLogMedia } from "./video-log-media";
 import { completedVideoTaskDurationMs } from "./video-task-duration";
@@ -125,7 +125,7 @@ type GenerationLog = {
     diagnostic?: string;
 };
 
-type GenerationLogConfig = Pick<AiConfig, "model" | "videoModel" | "size" | "vquality" | "videoSeconds" | "videoMode" | "videoGenerateAudio" | "videoWatermark" | "videoSeed" | "videoOutputFormat">;
+type GenerationLogConfig = Pick<AiConfig, "model" | "videoModel" | "size" | "vquality" | "videoSeconds" | "videoMode" | "videoGenerateAudio" | "videoWatermark" | "videoSeed" | "videoOutputFormat" | "videoAudioSetting" | "videoNsfwCheck">;
 
 type UpdateAiConfig = <K extends keyof AiConfig>(key: K, value: AiConfig[K]) => void;
 
@@ -247,16 +247,19 @@ function VideoGenerationWorkspace() {
     const videoConfig = motionVideoConfig(modelDefaults, activeMotion, { images: references.length, videos: videoReferences.length, audios: audioReferences.length }, planning);
     const modelSpec = getVideoModelParameterSpec(model);
     const selectedMode = effectiveConfig.videoMode;
-    const maxImageReferences = modelSpec?.nativeAudio ? modelSpec.maxImages : selectedMode === "first-frame" || selectedMode === "last-frame" ? 1 : selectedMode === "first-last-frame" ? 2 : modelSpec?.maxImages || 0;
+    const kling = Boolean(modelSpec?.editDurationOptional);
+    const maxVideos = kling && ["first-frame", "text"].includes(selectedMode) ? 0 : kling && ["edit", "extend"].includes(selectedMode) ? 1 : modelSpec?.maxVideos || 0;
+    const maxImageReferences = kling && ["extend", "text"].includes(selectedMode) ? 0 : modelSpec?.nativeAudio ? modelSpec.maxImages : selectedMode === "first-frame" || selectedMode === "last-frame" ? 1 : selectedMode === "first-last-frame" ? 2 : modelSpec?.maxImages || 0;
     const optionalReferenceCount = references.length + videoReferences.length + audioReferences.length;
     const validationError = videoReferenceError(videoConfig, references, videoReferences, audioReferences);
     const currentMode = resolveVideoMode(videoConfig, references.length, videoReferences.length, audioReferences.length);
     useEffect(() => { if (optionalReferenceCount) setReferencesOpen(true); }, [optionalReferenceCount]);
+    const promptOptional = klingFirstFramePromptOptional(videoConfig, currentMode);
     const estimatedUsage = estimate({ operationType: "video_generation", toolKey: "video", modelId: modelOptionName(model), quantity: 1 });
     const quotaBlocked = deploymentFeatures.creditsEnabled && Boolean(user && estimatedUsage.configured && user.creditBalance < estimatedUsage.credits);
     let modelReady = false;
     try { modelReady = configStatus === "ready" && resolveConfiguredToolModel({ models: configuredModels, tools: configuredTools, prices: [] }, "video", model).capabilities.includes("video"); } catch { /* Keep the saved selection visible; never switch provider silently. */ }
-    const canGenerate = draftReady && logsReady && (planning || Boolean(prompt.trim())) && modelReady && !quotaBlocked && !validationError && Boolean(user && user.status === "active");
+    const canGenerate = draftReady && logsReady && (planning || promptOptional || Boolean(prompt.trim())) && modelReady && !quotaBlocked && !validationError && Boolean(user && user.status === "active");
 
     const handleMissingModelConfig = () => {
         if (canManageConfig) {
@@ -361,6 +364,8 @@ function VideoGenerationWorkspace() {
             if (typeof parameters.seconds === "string") updateConfig("videoSeconds", parameters.seconds);
             const seed = parameters.videoSeed ?? parameters.seed;
             if (typeof seed === "string" || typeof seed === "number") updateConfig("videoSeed", String(seed));
+            updateConfig("videoAudioSetting", parameters.audioSetting === "origin" ? "origin" : "auto");
+            updateConfig("videoNsfwCheck", String(parameters.nsfwCheck === true));
             const format = parameters.videoOutputFormat ?? parameters.outputFormat ?? parameters.output_format;
             if (format === "mp4" || format === "mov") updateConfig("videoOutputFormat", format);
             setReferences(nextReferences.filter((item): item is NonNullable<typeof item> => item !== null));
@@ -488,7 +493,7 @@ function VideoGenerationWorkspace() {
 
     const buildRequestSnapshot = () => {
         const text = prompt.trim();
-        if (!text && !planning) {
+        if (!text && !planning && !promptOptional) {
             message.error(uiText("请输入视频提示词"));
             return null;
         }
@@ -776,6 +781,8 @@ function VideoGenerationWorkspace() {
             if (log.config.videoGenerateAudio) updateConfig("videoGenerateAudio", log.config.videoGenerateAudio);
             if (log.config.videoWatermark) updateConfig("videoWatermark", log.config.videoWatermark);
             updateConfig("videoSeed", log.config.videoSeed || "");
+            updateConfig("videoAudioSetting", log.config.videoAudioSetting || "auto");
+            updateConfig("videoNsfwCheck", log.config.videoNsfwCheck || "false");
             updateConfig("videoOutputFormat", log.config.videoOutputFormat || "mp4");
         }
         const restorationRevision = draftEditRevisionRef.current;
@@ -846,7 +853,7 @@ function VideoGenerationWorkspace() {
                             </div>
                         </div>
                         <p className="wb-description">{uiText("上传图片，选择想要的动效，AI 帮你规划并生成视频。")}</p>
-                        <Button className="mt-3" icon={<Upload className="size-4" />} onClick={() => fileInputRef.current?.click()} disabled={readingReferences}>{uiText("上传图片 · 首帧 / 尾帧")}</Button>
+                        <Button className="mt-3" icon={<Upload className="size-4" />} onClick={() => fileInputRef.current?.click()} disabled={readingReferences}>{uiText(kling ? "上传图片" : "上传图片 · 首帧 / 尾帧")}</Button>
                         {readingReferences || imageDrop.reading ? <div role="status" className="mt-4 flex items-center gap-2 text-sm text-muted-foreground"><LoaderCircle className="size-4 animate-spin" />{uiText("正在处理参考素材…")}</div> : null}
                         {referenceError || validationError ? <p role="alert" className="mt-4 rounded-lg bg-destructive/10 p-3 text-sm text-destructive">{display(referenceError || validationError)}</p> : null}
 
@@ -855,14 +862,14 @@ function VideoGenerationWorkspace() {
                             <details open={referencesOpen} onToggle={(event) => setReferencesOpen(event.currentTarget.open)} className="rounded-xl border border-border p-3">
                                 <summary className="cursor-pointer text-sm font-medium text-foreground">{uiText("参考素材")}<span className="ml-2 text-xs font-normal text-muted-foreground">{optionalReferenceCount ? optionalReferenceCount + uiText(" 个已添加") : uiText("可选 · 点击添加")}</span></summary>
                                 <div className="mt-4 space-y-4">
-                            <p className="text-[13px] leading-5 text-muted-foreground">{uiText(modelSpec?.nativeAudio ? "当前上传入口支持 JPEG/PNG/WebP 图片，单张 ≤10MB；最多 1 段不超过 15 秒的 MP4/MOV 视频，≤200MB。不支持音频输入。切换模型不会删除素材。" : "图片支持 JPEG/PNG/WebP，单张 ≤10MB；视频支持 MP4/MOV，音频支持 WAV/MP3。素材和模式按所选模型校验，切换模型不会删除素材。")}</p>
+                            <p className="text-[13px] leading-5 text-muted-foreground">{uiText(kling ? "图片宽高至少 300px，比例 2:5–5:2。参考与编辑视频每段至少 3 秒，总长最多 20 秒。续写可使用更短或低分辨率的视频。" : modelSpec?.nativeAudio ? "当前上传入口支持 JPEG/PNG/WebP 图片，单张 ≤10MB；最多 1 段不超过 15 秒的 MP4/MOV 视频，≤200MB。不支持音频输入。切换模型不会删除素材。" : "图片支持 JPEG/PNG/WebP，单张 ≤10MB；视频支持 MP4/MOV，音频支持 WAV/MP3。素材和模式按所选模型校验，切换模型不会删除素材。")}</p>
                             <div className="min-w-0">
                                 <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
                                     <span className="text-base font-semibold">{uiText("参考图")}</span>
                                     <div className="flex gap-2">
-                                        <Button size="small" icon={<ClipboardPaste className="size-3.5" />} onClick={() => void addReferencesFromClipboard()}>
+                                        <Button size="small" disabled={references.length >= maxImageReferences} icon={<ClipboardPaste className="size-3.5" />} onClick={() => void addReferencesFromClipboard()}>
                                             {uiText("剪切板")}</Button>
-                                        <Button size="small" icon={<Upload className="size-3.5" />} onClick={() => fileInputRef.current?.click()}>
+                                        <Button size="small" disabled={references.length >= maxImageReferences} icon={<Upload className="size-3.5" />} onClick={() => fileInputRef.current?.click()}>
                                             {uiText("上传")}</Button>
                                     </div>
                                 </div>
@@ -886,11 +893,11 @@ function VideoGenerationWorkspace() {
                                 </div>
                                 <p className="mt-2 text-xs leading-5 text-muted-foreground">{uiText(modelSpec?.imageInputHint || "")}</p>
                             </div>
-                            {(modelSpec?.maxVideos || modelSpec?.maxAudios || videoReferences.length || audioReferences.length) ? <MobileOptions label="视频与音频参考">
-                            {modelSpec?.maxVideos || videoReferences.length ? <div className="min-w-0">
+                            {(maxVideos || modelSpec?.maxAudios || videoReferences.length || audioReferences.length) ? <MobileOptions label="视频与音频参考">
+                            {maxVideos || videoReferences.length ? <div className="min-w-0">
                                 <div className="mb-2 flex items-center justify-between gap-3">
-                                    <span className="text-sm font-semibold">{uiText("参考视频 · 最多 ")}{modelSpec?.maxVideos || 0} {uiText(" 段")}</span>
-                                    <Button size="small" disabled={!modelSpec?.maxVideos || readingReferences} icon={<Upload className="size-3.5" />} onClick={() => videoInputRef.current?.click()}>{uiText("上传视频")}</Button>
+                                    <span className="text-sm font-semibold">{uiText("参考视频 · 最多 ")}{maxVideos} {uiText(" 段")}</span>
+                                    <Button size="small" disabled={videoReferences.length >= maxVideos || readingReferences} icon={<Upload className="size-3.5" />} onClick={() => videoInputRef.current?.click()}>{uiText("上传视频")}</Button>
                                 </div>
                                 <div className="hover-scrollbar hover-scrollbar-hint flex min-h-24 w-full min-w-0 max-w-full gap-2 overflow-x-scroll overflow-y-hidden rounded-lg border border-dashed border-border p-2 pb-3 overscroll-x-contain">
                                     {videoReferences.map((item, index) => (
@@ -972,7 +979,7 @@ function VideoGenerationWorkspace() {
 
                             {!modelReady ? <p className="text-xs text-amber-600">{configStatus === "ready" ? uiText("当前所选视频模型不可用，请重新选择；不会自动更换渠道。") : uiText("正在读取可用模型配置…")}</p> : null}
                             {logsError ? <div role="alert" className="mb-3 text-sm text-destructive"><p>{display(uiText(logsError))}</p><p>{uiText(logsReady ? "已有视频任务不受影响；可重新读取记录。" : "视频记录读取成功后才能生成；不会重复提交原任务。")}</p><Button size="small" loading={logsLoading} disabled={logsLoading} onClick={() => void refreshLogs(true)}>{uiText("重新读取视频记录")}</Button></div> : null}
-                            {!canGenerate || submitting || readingReferences || previewLoading ? <p role="status" className="mb-2 text-[13px] text-muted-foreground">{!draftReady ? uiText("正在恢复草稿…") : !logsReady ? uiText(logsLoading ? "正在恢复视频记录…" : "视频记录尚未读取，请重试") : submitting ? uiText(planning ? "AI 正在规划动效并提交视频" : "正在提交，请勿重复点击") : readingReferences ? uiText("正在读取参考素材，请稍候") : previewLoading ? uiText("正在读取历史结果，请稍候") : !planning && !prompt.trim() ? uiText("还差：填写提示词") : quotaBlocked ? uiText("当前账号暂时无法提交，请联系管理员") : validationError ? display(uiText(validationError)) : !user || user.status !== "active" ? uiText("当前设计师账号不可用") : null}</p> : null}
+                            {!canGenerate || submitting || readingReferences || previewLoading ? <p role="status" className="mb-2 text-[13px] text-muted-foreground">{!draftReady ? uiText("正在恢复草稿…") : !logsReady ? uiText(logsLoading ? "正在恢复视频记录…" : "视频记录尚未读取，请重试") : submitting ? uiText(planning ? "AI 正在规划动效并提交视频" : "正在提交，请勿重复点击") : readingReferences ? uiText("正在读取参考素材，请稍候") : previewLoading ? uiText("正在读取历史结果，请稍候") : !planning && !promptOptional && !prompt.trim() ? uiText("还差：填写提示词") : quotaBlocked ? uiText("当前账号暂时无法提交，请联系管理员") : validationError ? display(uiText(validationError)) : !user || user.status !== "active" ? uiText("当前设计师账号不可用") : null}</p> : null}
                             <Button block icon={<Plus className="size-4" />} loading={workbenchTask.creating} disabled={!workbenchTask.ready || workbenchTask.creating} onClick={() => void createTask()}>{uiText("新建任务，继续创作")}</Button>
 
                             {/* Keep the primary action bottom-most so a second pointer click cannot hit a newly inserted action. */}
@@ -1054,7 +1061,7 @@ function VideoGenerationWorkspace() {
             </Drawer>
             <Drawer title={uiText("参数")} placement="bottom" size="82vh" open={workspaceActive && settingsOpen} onClose={() => setSettingsOpen(false)}>
                 <div className="grid grid-cols-2 gap-3 pb-4">
-                    <GenerationSettings config={{ ...videoConfig, videoMode: selectedMode }} model={model} updateConfig={((key, value) => { updateConfig(key, value); if (key === "videoGenerateAudio") setMotion(current => ({ ...current, audio: value === "false" ? "none" : "ambient" })); }) as UpdateAiConfig} openConfigDialog={openConfigDialog} referenceCount={references.length} imageMode={currentMode} />
+                    <GenerationSettings config={{ ...videoConfig, videoMode: selectedMode }} model={model} updateConfig={((key, value) => { updateConfig(key, value); if (key === "videoGenerateAudio") setMotion(current => ({ ...current, audio: value === "false" ? "none" : "ambient" })); }) as UpdateAiConfig} openConfigDialog={openConfigDialog} referenceCount={references.length} videoCount={videoReferences.length} imageMode={currentMode} />
                 </div>
             </Drawer>
             <PromptSelectDialog open={workspaceActive && promptDialogOpen} onOpenChange={setPromptDialogOpen} onSelect={next => reusePrompt(next)} />
@@ -1067,7 +1074,7 @@ function VideoGenerationWorkspace() {
 }
 
 
-function GenerationSettings({ config, model, updateConfig, openConfigDialog, referenceCount, imageMode }: { config: AiConfig; model: string; updateConfig: UpdateAiConfig; openConfigDialog: (shouldPromptContinue?: boolean) => void; referenceCount: number; imageMode?: string }) {
+function GenerationSettings({ config, model, updateConfig, openConfigDialog, referenceCount, videoCount, imageMode }: { config: AiConfig; model: string; updateConfig: UpdateAiConfig; openConfigDialog: (shouldPromptContinue?: boolean) => void; referenceCount: number; videoCount: number; imageMode?: string }) {
     useUiText();
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
 
@@ -1078,7 +1085,7 @@ function GenerationSettings({ config, model, updateConfig, openConfigDialog, ref
                 <ModelPicker toolKey="video" config={config} value={model} onChange={(value) => updateConfig("videoModel", value)} capability="video" fullWidth onMissingConfig={() => openConfigDialog(false)} />
             </label>
             <div className="col-span-2">
-                <VideoSettingsPanel config={{ ...config, model, videoModel: model }} onConfigChange={(key, value) => updateConfig(key, value)} theme={theme} showTitle={false} className="space-y-4" referenceCount={referenceCount} imageMode={imageMode} />
+                <VideoSettingsPanel config={{ ...config, model, videoModel: model }} onConfigChange={(key, value) => updateConfig(key, value)} theme={theme} showTitle={false} className="space-y-4" referenceCount={referenceCount} videoCount={videoCount} imageMode={imageMode} />
             </div>
         </>
     );
@@ -1333,6 +1340,8 @@ function normalizeLogConfig(log: Partial<GenerationLog>): GenerationLogConfig {
         videoGenerateAudio: log.config?.videoGenerateAudio || "true",
         videoWatermark: log.config?.videoWatermark || "false",
         videoSeed: log.config?.videoSeed || "",
+        videoAudioSetting: log.config?.videoAudioSetting || "auto",
+        videoNsfwCheck: log.config?.videoNsfwCheck || "false",
         videoOutputFormat: log.config?.videoOutputFormat || "mp4",
     };
 }
@@ -1374,6 +1383,8 @@ function buildLog({
         videoGenerateAudio: config.videoGenerateAudio,
         videoWatermark: config.videoWatermark,
         videoSeed: config.videoSeed,
+        videoAudioSetting: config.videoAudioSetting,
+        videoNsfwCheck: config.videoNsfwCheck,
         videoOutputFormat: config.videoOutputFormat,
     };
     return {

@@ -12,12 +12,12 @@ const formats: Record<string, readonly string[]> = {
 };
 
 /** Read the bytes, never a client URL or client-supplied dimensions/duration. */
-export async function probeMediaBytes(bytes: Uint8Array, mimeType: string): Promise<MediaMetadata> {
+export async function probeMediaBytes(bytes: Uint8Array, mimeType: string, videoStreamDuration = false): Promise<MediaMetadata> {
   if (!bytes.byteLength || bytes.byteLength > 200 * 1024 * 1024) throw new Error("参考素材必须非空且不超过 200MB");
-  return probeMediaStream((async function* () { yield bytes; })(), mimeType, bytes.byteLength);
+  return probeMediaStream((async function* () { yield bytes; })(), mimeType, bytes.byteLength, videoStreamDuration);
 }
 
-export async function probeMediaStream(source: MediaStream, mimeType: string, expectedBytes?: number): Promise<MediaMetadata> {
+export async function probeMediaStream(source: MediaStream, mimeType: string, expectedBytes?: number, videoStreamDuration = false): Promise<MediaMetadata> {
   if (!formats[mimeType]) throw new Error("视频参考素材仅支持 JPEG/PNG/WebP/GIF、MP4/MOV、WAV/MP3");
   return withTemporaryMediaFile(source, { maxBytes: 200 * 1024 * 1024, expectedBytes }, async (file) => {
     const output = await new Promise<string>((resolve, reject) => {
@@ -33,11 +33,11 @@ export async function probeMediaStream(source: MediaStream, mimeType: string, ex
         else resolve(stdout);
       });
     });
-    return parseMediaProbe(JSON.parse(output), mimeType);
+    return parseMediaProbe(JSON.parse(output), mimeType, videoStreamDuration);
   });
 }
 
-export function parseMediaProbe(output: ProbeOutput, mimeType: string): MediaMetadata {
+export function parseMediaProbe(output: ProbeOutput, mimeType: string, videoStreamDuration = false): MediaMetadata {
   const container = output.format?.format_name?.split(",") || [];
   if (!formats[mimeType]?.some((name) => container.includes(name))) throw new Error("素材真实格式与声明类型不一致，请重新导入原文件");
   const kind = mimeType.startsWith("audio/") ? "audio" : "video";
@@ -49,7 +49,7 @@ export function parseMediaProbe(output: ProbeOutput, mimeType: string): MediaMet
     result.width = stream.width; result.height = stream.height;
   }
   if (!mimeType.startsWith("image/")) {
-    const seconds = Math.max(Number(output.format?.duration) || 0, Number(stream.duration) || 0);
+    const seconds = videoStreamDuration && kind === "video" ? Number(stream.duration) : Math.max(Number(output.format?.duration) || 0, Number(stream.duration) || 0);
     if (!Number.isFinite(seconds) || seconds <= 0) throw new Error("无法读取素材真实时长");
     result.durationMs = seconds * 1000;
     if (kind === "video") {

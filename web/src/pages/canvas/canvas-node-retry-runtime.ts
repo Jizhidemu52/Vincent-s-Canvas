@@ -196,6 +196,8 @@ export async function retryCanvasNode(node: CanvasNodeData, action: Context) {
                                   generateAudio: generationConfig.videoGenerateAudio,
                                   watermark: generationConfig.videoWatermark,
                                   videoSeed: generationConfig.videoSeed,
+                                  videoAudioSetting: generationConfig.videoAudioSetting,
+                                  videoNsfwCheck: generationConfig.videoNsfwCheck,
                                   videoOutputFormat: generationConfig.videoOutputFormat,
                               },
                           }

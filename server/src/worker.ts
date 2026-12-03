@@ -723,7 +723,7 @@ async function executeApiMartVideo(task: WorkRow, credentials: Record<string, st
     await assertTaskExecution(task);
     return [await downloadVideoResult(receipt.url)];
   }
-  if (task.upstream_task_id && task.poll_deadline_at && new Date(task.poll_deadline_at).getTime() <= Date.now()) {
+  if (task.model_id !== "kling-v4-flash" && task.upstream_task_id && task.poll_deadline_at && new Date(task.poll_deadline_at).getTime() <= Date.now()) {
     throw new Error("视频状态查询超时；可恢复查询原任务，不会重新生成");
   }
   const providerSources = task.upstream_task_id || task.upstream_submission_started_at ? [] : await loadVideoSourceAssets(task.source_urls, task.user_id, task);
@@ -998,7 +998,7 @@ async function loadSourceAsset(url: string, userId: string, maxBytes?: number,pr
   };
 }
 
-async function loadVideoSourceAssets(urls: string[], userId: string, task: Pick<WorkRow, "id" | "execution_token">): Promise<ProviderVideoSource[]> {
+async function loadVideoSourceAssets(urls: string[], userId: string, task: Pick<WorkRow, "id" | "execution_token" | "model_id" | "parameters">): Promise<ProviderVideoSource[]> {
   const sources: ProviderVideoSource[] = [];
   if (urls.length && !config.PROVIDER_IMAGE_PUBLIC_ORIGIN) throw new Error("服务端未配置参考素材访问域名，尚未提交视频生成");
   const access = urls.length ? new ProviderImageAccess(db, cache, storage, config.PROVIDER_IMAGE_PUBLIC_ORIGIN!) : null;
@@ -1019,7 +1019,7 @@ async function loadVideoSourceAssets(urls: string[], userId: string, task: Pick<
     const bytes = isImage ? await object.Body.transformToByteArray() : new Uint8Array();
     if (isImage && bytes.byteLength !== byteSize) throw new Error("参考素材实际大小与存储记录不一致，请重新上传");
     const metadata = isImage ? await probeMediaBytes(bytes, asset.mime_type)
-      : await probeMediaStream(object.Body.transformToWebStream(), asset.mime_type, byteSize);
+      : await probeMediaStream(object.Body.transformToWebStream(), asset.mime_type, byteSize, task.model_id === "kling-v4-flash" && task.parameters.videoMode !== "extend");
     if (!object.ETag || object.ContentLength !== byteSize) throw new Error("参考素材原件标识或大小已改变，尚未提交生成");
     const identity = { taskId: task.id, userId, executionToken: task.execution_token };
     const publicUrl = isImage

@@ -27,7 +27,6 @@ import { canvasImageBaseName, canvasImageVersion } from "@/lib/canvas/canvas-ima
 import { resolveImageUrl } from "@/services/image-storage";
 import { resolveMediaUrl } from "@/services/file-storage";
 import { CanvasResourceMentionTextarea } from "./canvas-resource-mention-textarea";
-import { CanvasVideoNodeContent } from "./canvas-video-node-content";
 import { CanvasNodeType, type CanvasNodeData, type Position } from "@/types/canvas";
 import type { CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
 import type { ImageThumbnailEdge } from "@/lib/canvas/canvas-image-thumbnail";
@@ -36,6 +35,7 @@ import { canvasNodeKeyAction } from "@/lib/canvas/canvas-actions";
 import {TryoutLabelVisibility} from "./tryout-label-visibility";
 const ProductCardChips=React.lazy(()=>import("../product-card-chips"));
 const CanvasDesignProposalNote = React.lazy(() => import("./canvas-design-proposal-note"));
+const CanvasVideoNodeContent = React.lazy(() => import("./canvas-video-node-content").then(module => ({ default: module.CanvasVideoNodeContent })));
 const CanvasNodeImagePreview = React.lazy(() => import("./canvas-node-image-preview"));
 
 type ResizeCorner = CanvasResizeHandle;
@@ -618,7 +618,7 @@ const nodeContentRenderers = {
     [CanvasNodeType.Text]: TextContent,
     [CanvasNodeType.Image]: ImageNodeContent,
     [CanvasNodeType.Config]: EmptyImageContent,
-    [CanvasNodeType.Video]: CanvasVideoNodeContent,
+    [CanvasNodeType.Video]: (props: NodeContentRendererProps) => <React.Suspense fallback={null}><CanvasVideoNodeContent {...props} /></React.Suspense>,
     [CanvasNodeType.Audio]: AudioNodeContent,
 } satisfies Record<CanvasNodeType, (props: NodeContentRendererProps) => ReactNode>;
 

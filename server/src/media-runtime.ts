@@ -39,7 +39,7 @@ export async function stepApiMartVideoTask(input: ApiMartVideoInput, runtime: Vi
   let upstreamId = input.upstreamTaskId;
   if (!upstreamId) {
     if (input.submissionStarted) throw new Error("视频提交状态未知；为避免重复收费，已停止自动提交，请核查上游任务");
-    if (!input.prompt.trim()) throw new Error("请填写视频描述");
+    if (input.modelId !== "kling-v4-flash" && !input.prompt.trim()) throw new Error("请填写视频描述");
     const sources = input.sources || [];
     const uploadedSources = await prepareVideoProviderSources({ model: input.modelId, prompt: input.prompt, parameters: input.parameters, sources, baseUrl, apiKey: input.apiKey }, { fetch: request });
     const { body } = buildVideoProviderRequest(input.modelId, input.prompt.trim(), input.parameters, uploadedSources);
@@ -114,7 +114,7 @@ export async function runApiMartVideoTask(input: ApiMartVideoInput, runtime: Vid
   const pending = { ...input };
   let nextPollMs = input.modelId === "gemini-omni-1.2-flash" ? 5_000 : 2_000;
   const now = runtime.now || Date.now;
-  const deadline = now() + (input.modelId === "gemini-omni-1.2-flash" ? 10 : 20) * 60_000;
+  const deadline = input.modelId === "kling-v4-flash" ? Infinity : now() + (input.modelId === "gemini-omni-1.2-flash" ? 10 : 20) * 60_000;
   while (now() < deadline) {
     if (pending.upstreamTaskId) await sleep(nextPollMs);
     const result = await stepApiMartVideoTask(pending, runtime);

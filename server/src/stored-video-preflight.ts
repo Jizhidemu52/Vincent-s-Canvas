@@ -1,7 +1,7 @@
 import type { Database } from "./db";
 import { BillingError } from "./billing";
 import { normalizeProviderImageOrigin } from "./provider-image-access";
-import { isSupportedVideoModelId, videoSourceMetadata, type ProviderVideoSource } from "./video-models";
+import { isSupportedVideoModelId, validateVideoSources, videoSourceMetadata, type ProviderVideoSource } from "./video-models";
 import { preflightVideoSources } from "./video-source-preparation";
 import { probeMediaStream } from "./media-probe";
 import type { MediaStream } from "./media-file";
@@ -62,23 +62,24 @@ export async function preflightStoredVideoTask(db: Pick<Database, "query">, inpu
   const prompt = videoPreflightPrompt(input);
   const sources: ProviderVideoSource[] = [];
   for (const asset of snapshot.assets) {
-    sources.push({ mimeType: asset.mimeType, bytes: new Uint8Array(), byteSize: Number(asset.byteSize), ...videoSourceMetadata(asset.metadata), publicUrl: "asset://pending-owned-media" });
+    sources.push({ mimeType: asset.mimeType, bytes: new Uint8Array(), byteSize: Number(asset.byteSize), ...(snapshot.modelId === "kling-v4-flash" ? {} : videoSourceMetadata(asset.metadata)), publicUrl: "asset://pending-owned-media" });
   }
   try {
     const parameters = videoMotionParameters(input.parameters || {}, input.promptInput, snapshot.assets.map(asset => asset.mimeType), snapshot.modelId);
     // Cheap size/count/mode checks happen before reading any stored bytes.
-    preflightVideoSources(snapshot.modelId, prompt, parameters, sources);
+    if (snapshot.modelId === "kling-v4-flash") validateVideoSources(snapshot.modelId, parameters, sources);
+    else preflightVideoSources(snapshot.modelId, prompt, parameters, sources);
     if (sources.length && !normalizeProviderImageOrigin(publicEndpoint)) throw new Error("视频素材需配置公开 HTTP(S) 的 PROVIDER_IMAGE_PUBLIC_ORIGIN；内部对象存储端口无需公开，尚未扣费");
     const verified: ProviderVideoSource[] = [];
     for (const [index, source] of sources.entries()) {
       const key = snapshot.assets[index]!.objectKey;
       if (!key) throw new Error("参考素材缺少服务端存储位置，请重新上传");
       const stream = await (runtime.readSource || readStoredSource)(key);
-      const metadata = await (runtime.probe || probeMediaStream)(stream, source.mimeType, source.byteSize);
+      const metadata = await (runtime.probe || probeMediaStream)(stream, source.mimeType, source.byteSize, snapshot.modelId === "kling-v4-flash" && parameters.videoMode !== "extend");
       verified.push({ ...source, ...metadata });
     }
     const result = preflightVideoSources(snapshot.modelId, prompt, parameters, verified);
-    return { ...result, normalized: { ...result.normalized, ...(input.promptInput?.scene === "video-motion" && snapshot.modelId !== "gemini-omni-1.2-flash" ? { generateAudio: parameters.generateAudio !== false } : {}) }, snapshot };
+    return { ...result, normalized: { ...result.normalized, ...(input.promptInput?.scene === "video-motion" && snapshot.modelId !== "gemini-omni-1.2-flash" && snapshot.modelId !== "kling-v4-flash" ? { generateAudio: parameters.generateAudio !== false } : {}) }, snapshot };
   } catch (error) {
     throw new BillingError("INVALID_VIDEO_INPUT", error instanceof Error ? error.message : "视频参数不正确");
   }

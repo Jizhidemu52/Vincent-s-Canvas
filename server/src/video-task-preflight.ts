@@ -13,7 +13,7 @@ export type VideoTaskPreflightInput = {
 };
 
 export function preflightVideoTask(input: VideoTaskPreflightInput) {
-  if (!input.prompt.trim()) throw new Error("Video prompt is required");
+  if (input.model !== "kling-v4-flash" && !input.prompt.trim()) throw new Error("Video prompt is required");
   return preflightVideoProviderRequest(
     input.model,
     input.prompt.trim(),

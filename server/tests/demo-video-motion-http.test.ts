@@ -13,6 +13,7 @@ test("Demo HTTP validates media before planning, stores safe summary and reuses 
   await ensureVideoMotionRecipe(database.store);
   const privateRule = "Private video-motion HTTP fixture only. Never expose this authoring instruction to a public task.";
   const summaryZh = "镜头轻推近毛衫针织纹理";
+  let klingQueries = 0;
   let plannerCalls = 0, videoCalls = 0, imageUploads = 0, invalidOutput = false;
   const payloads: any[] = [], videoBodies: any[] = [];
   const tinyPng = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64");
@@ -36,9 +37,21 @@ test("Demo HTTP validates media before planning, stores safe summary and reuses 
       return Response.json({ url: "https://fixture-cdn.example/untouched-original.png" });
     }
     if (path === "/apimart/v1/videos/generations") {
-      videoCalls++; videoBodies.push(await request.json());
+      const body = await request.json();
+      videoCalls++; videoBodies.push(body);
+      if (body.model === "kling-v4-flash") return Response.json({ data: [{ task_id: "original-kling" }] });
       // Deterministic terminal rejection avoids polling and any remote media access.
       return Response.json({ error: "offline fixture rejection" }, { status: 400 });
+    }
+    if (path === "/apimart/v1/tasks/original-kling" && request.method === "GET") {
+      if (++klingQueries === 1) return new Response(null, { status: 503 });
+      return Response.json({ data: { status: "completed", result: { videos: [{ url: [new URL("/out.mp4", request.url).href] }] } } });
+    }
+    if (path === "/out.mp4") {
+      const video = Bun.spawnSync([process.env.FFMPEG_PATH || "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=s=32x32",
+        "-frames:v", "1", "-c:v", "mpeg4", "-movflags", "empty_moov+frag_keyframe", "-f", "mp4", "pipe:1"], { windowsHide: true });
+      expect(video.exitCode).toBe(0);
+      return new Response(Uint8Array.from(video.stdout), { headers: { "content-type": "video/mp4" } });
     }
     return Response.json({ error: "Only loopback fixture routes allowed" }, { status: 400 });
   } });
@@ -112,6 +125,14 @@ test("Demo HTTP validates media before planning, stores safe summary and reuses 
     expect((await (await request("/api/models")).json()).tools.find((tool: { toolKey: string }) => tool.toolKey === "video").allowRawPrompt).toBe(true);
     const allowed = await request("/api/tasks", raw); expect(allowed.status).toBe(201); await settled((await allowed.json()).task.id);
     expect(plannerCalls).toBe(2); expect(videoCalls).toBe(3);
+    const kling = await request("/api/tasks", { ...raw, requestId: crypto.randomUUID(), modelConfigId: "40000000-0000-4000-8000-000000000117",
+      parameters: { videoMode: "text", seconds: 3 } });
+    expect(kling.status).toBe(201);
+    const finished = await settled((await kling.json()).task.id);
+    expect(finished.status).toBe("success");
+    expect(finished.resultUrls).toHaveLength(1);
+    expect((await request(finished.resultUrls[0])).headers.get("content-type")).toStartWith("video/mp4");
+    expect(klingQueries).toBe(2); expect(videoCalls).toBe(4);
   } finally {
     child.kill(); await child.exited; provider.stop(true); database.close();
     rmSync(directory, { recursive: true, force: true });

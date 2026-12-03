@@ -1,6 +1,7 @@
 import { applyModelPresentation, selectCreativeModels } from "./model-presentation";
 
 export const videoModelConfigIds = {
+  "kling-v4-flash": "40000000-0000-4000-8000-000000000117",
   "magi-2": "40000000-0000-4000-8000-000000000116",
   "MiniMax-H3": "40000000-0000-4000-8000-000000000110",
   "doubao-seedance-2.5": "40000000-0000-4000-8000-000000000111",

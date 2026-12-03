@@ -1,5 +1,5 @@
 import { dataUrlToFile } from "@/lib/image-utils";
-import { resolveVideoMode, videoModelRequestParameters, videoParameterModelId, videoReferenceError } from "@/lib/video-model-parameters";
+import { klingFirstFramePromptOptional, resolveVideoMode, videoModelRequestParameters, videoParameterModelId, videoReferenceError } from "@/lib/video-model-parameters";
 import { getQueuedTask, QueuedTaskPausedError, recoverQueuedMedia, requestQueuedMedia, submitQueuedMediaTask } from "@/services/api/generation-tasks";
 import { getMediaBlob, uploadMediaFile, type UploadedFile } from "@/services/file-storage";
 import { imageToDataUrl } from "@/services/image-storage";
@@ -73,7 +73,8 @@ async function queuedVideoInput(config: AiConfig, prompt: string, references: Re
     const error = videoReferenceError(requestConfig, references, videoReferences, audioReferences, undefined, false, parameterModelId);
     if (error) throw new Error(error);
     const mode = resolveVideoMode(requestConfig, references.length, videoReferences.length, audioReferences.length, undefined, parameterModelId);
-    const parameters = { ...videoModelRequestParameters(requestConfig, parameterModelId, mode), ...(videoParameterModelId(requestConfig, parameterModelId) === "happyhorse-1.1" && happyHorseMode ? { happyHorseMode } : {}) };
+    if (videoParameterModelId(requestConfig, parameterModelId) === "kling-v4-flash" && !options?.promptInput && !prompt.trim() && !klingFirstFramePromptOptional(requestConfig, mode, parameterModelId)) throw new Error("请填写视频提示词");
+    const parameters = { ...videoModelRequestParameters(requestConfig, parameterModelId, mode, videoReferences.length), ...(videoParameterModelId(requestConfig, parameterModelId) === "happyhorse-1.1" && happyHorseMode ? { happyHorseMode } : {}) };
     const sourceFiles: File[] = [];
     const sourceUrls: string[] = [];
     const sourceMetadata: Record<string, unknown>[] = [];
@@ -107,7 +108,9 @@ async function queuedVideoInput(config: AiConfig, prompt: string, references: Re
         modelId,
         resolvedModel: resolved.model,
         toolKey: resolved.toolKey,
-        prompt,
+        prompt: videoParameterModelId(requestConfig, parameterModelId) === "kling-v4-flash" && options?.toolKey === "canvas-video"
+            ? prompt.replace(/图片(\d+)|视频(\d+)/g, (label, image: string, video: string) => image && Number(image) <= references.length ? `@Image${image}` : video && Number(video) <= videoReferences.length ? `@Video${video}` : label)
+            : prompt,
         promptInput: options?.promptInput,
         operationType: "video_generation",
         parameters,

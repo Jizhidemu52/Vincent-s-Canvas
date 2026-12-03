@@ -1,3 +1,4 @@
+import { canvasVideoConfig, videoConfigPatch } from "@/lib/canvas/canvas-video-config";
 import { CanvasEntryUsage } from "@/components/canvas/canvas-entry-usage";
 import { ImageQualityTierPicker } from "@/components/image-quality-tier-picker";
 import { staticUiText } from "@/lib/static-ui-copy";
@@ -16,7 +17,7 @@ import { useBusinessConfigStore } from "@/stores/use-business-config-store";
 import { resolveCapabilityModel } from "@/lib/model-picker-options";
 import { CanvasImageSettingsPopover } from "./canvas-image-settings-popover";
 import { CanvasAudioSettingsPopover, type CanvasAudioSettingKey } from "./canvas-audio-settings-popover";
-import { withVideoModelDefaults } from "@/lib/video-model-parameters";
+import { resolveVideoMode, withVideoModelDefaults } from "@/lib/video-model-parameters";
 import { CanvasVideoSettingsPopover } from "./canvas-video-settings-popover";
 import type { CanvasGenerationMode, CanvasNodeData, CanvasNodeMetadata } from "@/types/canvas";
 import { canvasToolKey, useToolConfig, useToolEnabled } from "@/hooks/use-tool-config";
@@ -218,7 +219,7 @@ export function CanvasConfigNodePanel({ node, isRunning, templateTaskCount = 0, 
                     onConfigChange(node.id, { model, ...(settings ? { ...settings, count: Number(settings.count) } : {}) });
                 }} capability={mode} modelsSource="server" disabled={isRunning} onMissingConfig={() => openConfigDialog(true)} fullWidth />
                 {hasAvailableModel && mode === "video" ? (
-                    <CanvasVideoSettingsPopover config={config} referenceCount={imageCount} imageMode={config.videoMode} placement="topRight" buttonClassName="canvas-compact-control !h-10 !w-full !justify-start !rounded-lg !px-2" onConfigChange={(key, value) => onConfigChange(node.id, videoConfigPatch(key, value))} />
+                    <CanvasVideoSettingsPopover config={config} referenceCount={imageCount} videoCount={inputSummary.videoCount} imageMode={resolveVideoMode(config, imageCount, inputSummary.videoCount, inputSummary.audioCount)} placement="topRight" buttonClassName="canvas-compact-control !h-10 !w-full !justify-start !rounded-lg !px-2" onConfigChange={(key, value) => onConfigChange(node.id, videoConfigPatch(key, value))} />
                 ) : hasAvailableModel && mode === "image" ? (
                     <CanvasImageSettingsPopover config={config} taskCount={Math.max(1, taskCount)} referenceCount={separateImages ? 1 + (node.metadata?.manualImageReferences?.length || 0) : imageCount} uploadContextKey={mentionCatalog.scopeKey ? JSON.stringify([mentionCatalog.scopeKey, node.id, node.metadata?.composerContent ?? node.metadata?.prompt, references.map(reference => [reference.id, reference.storageKey, reference.dataUrl, reference.url])]) : undefined} placement="topRight" autoAdjustOverflow={false} buttonClassName="canvas-compact-control !h-10 !w-full !justify-start !rounded-lg !px-2" onConfigChange={(key, value) => onConfigChange(node.id, key === "count" ? { count: Number(value) || 1 } : { [key]: value })} />
                 ) : hasAvailableModel && mode === "audio" ? (
@@ -313,13 +314,7 @@ function buildNodeConfig(globalConfig: AiConfig, node: CanvasNodeData, mode: Can
         quality: node.metadata?.quality ?? globalConfig.quality ?? defaultConfig.quality,
         imageOptions: node.metadata?.imageOptions ?? globalConfig.imageOptions,
         size: node.metadata?.size || globalConfig.size || defaultConfig.size,
-        videoSeconds: node.metadata?.seconds || globalConfig.videoSeconds || defaultConfig.videoSeconds,
-        videoMode: node.metadata?.videoMode || globalConfig.videoMode || defaultConfig.videoMode,
-        vquality: node.metadata?.vquality || globalConfig.vquality || defaultConfig.vquality,
-        videoGenerateAudio: node.metadata?.generateAudio || globalConfig.videoGenerateAudio || defaultConfig.videoGenerateAudio,
-        videoWatermark: node.metadata?.watermark || globalConfig.videoWatermark || defaultConfig.videoWatermark,
-        videoSeed: node.metadata?.videoSeed ?? globalConfig.videoSeed ?? "",
-        videoOutputFormat: node.metadata?.videoOutputFormat || globalConfig.videoOutputFormat || "mp4",
+        ...canvasVideoConfig(globalConfig, node.metadata),
         audioVoice: node.metadata?.audioVoice || globalConfig.audioVoice || defaultConfig.audioVoice,
         audioFormat: node.metadata?.audioFormat || globalConfig.audioFormat || defaultConfig.audioFormat,
         audioSpeed: node.metadata?.audioSpeed || globalConfig.audioSpeed || defaultConfig.audioSpeed,
@@ -328,12 +323,6 @@ function buildNodeConfig(globalConfig: AiConfig, node: CanvasNodeData, mode: Can
     };
 }
 
-function videoConfigPatch(key: keyof AiConfig, value: string) {
-    if (key === "videoSeconds") return { seconds: value };
-    if (key === "videoGenerateAudio") return { generateAudio: value };
-    if (key === "videoWatermark") return { watermark: value };
-    return { [key]: value };
-}
 
 function audioConfigPatch(key: CanvasAudioSettingKey, value: string) {
     if (key === "audioVoice") return { audioVoice: value };

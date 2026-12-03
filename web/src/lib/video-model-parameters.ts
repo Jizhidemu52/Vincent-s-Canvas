@@ -7,7 +7,7 @@ import { isSeedanceVideoModel } from "../../../shared/video-model-identity";
 
 export type VideoMode = "auto" | "text" | "first-frame" | "last-frame" | "first-last-frame" | "reference" | "edit" | "extend";
 export const videoModeLabels: Record<VideoMode, string> = { auto: "自动判断", text: "文生视频", "first-frame": "首帧", "last-frame": "尾帧", "first-last-frame": "首尾帧", reference: "多素材参考", edit: "视频编辑", extend: "视频延长 / 续写" };
-export type VideoModelParameterKey = "size" | "vquality" | "videoSeconds" | "videoMode" | "videoGenerateAudio" | "videoWatermark" | "videoSeed" | "videoOutputFormat";
+export type VideoModelParameterKey = "size" | "vquality" | "videoSeconds" | "videoMode" | "videoGenerateAudio" | "videoWatermark" | "videoSeed" | "videoOutputFormat" | "videoAudioSetting" | "videoNsfwCheck";
 type VideoConfig = Pick<AiConfig, "model" | "videoModel" | VideoModelParameterKey>;
 
 export type VideoModelParameterSpec = {
@@ -15,6 +15,8 @@ export type VideoModelParameterSpec = {
     defaultSeconds?: number;
     defaultAudio?: boolean;
     frameSizes?: readonly string[];
+    editDurationOptional?: boolean;
+    modeSizes?: Partial<Record<VideoMode, readonly string[]>>;
     modeSeconds?: Partial<Record<VideoMode, readonly [number, number]>>;
     resolutions: readonly string[];
     sizes: readonly string[];
@@ -51,6 +53,17 @@ const standardRatios = ["16:9", "9:16", "1:1", "4:3", "3:4"] as const;
 // advanced-media adapter scope recorded in docs/manual/video-model-parameters.md.
 // Contract tests also check that UI selections reach the provider unchanged.
 const specifications: Record<string, VideoModelParameterSpec> = {
+    "kling-v4-flash": {
+        seconds: [3, 20], defaultSeconds: 5, resolutions: ["720p"], sizes: ["16:9", "9:16", "1:1", "21:9"],
+        modeSizes: { reference: ["auto", "16:9", "9:16", "1:1", "21:9"], edit: ["source", "16:9", "9:16", "1:1", "21:9"], "first-frame": ["source"], extend: ["source"] },
+        supportsAudio: false, supportsWatermark: false, supportsAutoDuration: false, editDurationOptional: true,
+        defaultResolution: "720p", defaultSize: "16:9", extendAddsDuration: true,
+        modes: ["auto", "text", "first-frame", "reference", "edit", "extend"],
+        maxImages: 10, maxVideos: 5, maxAudios: 0, videoMaxMB: 200, videoDuration: [3, 20], videoTotalSeconds: 20, audioDuration: [0, 0], audioTotalSeconds: 0,
+        imageInputHint: "首帧限 1 张，提示词可留空。参考图最多 10 张，宽高至少 300px，宽高比 2:5–5:2。",
+        mediaHint: "参考与编辑支持 MP4/MOV，宽高 700–4553px。每段至少 3 秒，总长最多 20 秒。按顺序用 @Image1、@Video1 指代素材。",
+        resolutionHint: "输出 720p、24fps。",
+    },
     "magi-2": {
         seconds: [4, 30], defaultSeconds: 5, resolutions: ["1080p"], sizes: [...standardRatios, "21:9"],
         frameSizes: ["adaptive", ...standardRatios], supportsAudio: true, defaultAudio: true,
@@ -175,8 +188,12 @@ export function videoAspectRatioFollowsImage(config: Pick<AiConfig, "model" | "v
     return model === "happyhorse-1.1" && referenceCount === 1 && imageMode !== "reference" && imageMode !== "text";
 }
 
+export function klingFirstFramePromptOptional(config: Pick<AiConfig, "model" | "videoModel">, mode: string, freshParameterModelId?: string | null) {
+    return videoParameterModelId(config, freshParameterModelId) === "kling-v4-flash" && mode === "first-frame";
+}
+
 export function videoSizeOptions(spec: VideoModelParameterSpec, mode?: string) {
-    return mode?.includes("frame") && spec.frameSizes ? spec.frameSizes : spec.sizes;
+    return spec.modeSizes?.[mode as VideoMode] || (mode?.includes("frame") && spec.frameSizes ? spec.frameSizes : spec.sizes);
 }
 
 export function normalizeVideoModelConfig(config: VideoConfig, freshParameterModelId?: string | null, resolvedMode?: string): Pick<AiConfig, VideoModelParameterKey> {
@@ -191,14 +208,18 @@ export function normalizeVideoModelConfig(config: VideoConfig, freshParameterMod
     const validSeconds = Number.isInteger(seconds) && ((seconds >= bounds[0] && seconds <= bounds[1]) || (spec.supportsAutoDuration && seconds === -1));
     let resolution = String(config.vquality || "").trim().replace(/^(\d+)$/, "$1P").toUpperCase();
     if (isGeminiOmniVideoConfig(config, freshParameterModelId) && resolution === "2160P") resolution = "4K";
-    const size = config.size === "auto" ? "adaptive" : config.size;
+    const size = !spec.modeSizes && config.size === "auto" ? "adaptive" : config.size;
     const lockRatio = videoModeLocksRatio({ ...config, videoMode }, freshParameterModelId);
     const edit = actualMode === "edit";
     return {
         videoMode,
-        size: lockRatio ? "adaptive" : videoSizeOptions(spec, actualMode).includes(size) ? size : spec.frameSizes && actualMode.includes("frame") ? "adaptive" : spec.defaultSize,
+        ...(spec.editDurationOptional ? {
+            videoAudioSetting: config.videoAudioSetting === "origin" ? "origin" : "auto",
+            videoNsfwCheck: config.videoNsfwCheck === "true" ? "true" : "false",
+        } : {}),
+        size: lockRatio ? "adaptive" : videoSizeOptions(spec, actualMode).includes(size) ? size : spec.modeSizes?.[actualMode as VideoMode]?.[0] ?? (spec.frameSizes && actualMode.includes("frame") ? "adaptive" : spec.defaultSize),
         vquality: spec.resolutions.find((option) => option.toUpperCase() === resolution) || spec.defaultResolution,
-        videoSeconds: edit ? "-1" : String(validSeconds ? seconds : spec.defaultSeconds ?? 5),
+        videoSeconds: edit && (!spec.editDurationOptional || !validSeconds) ? "-1" : String(validSeconds ? seconds : spec.defaultSeconds ?? 5),
         videoGenerateAudio: String(spec.nativeAudio || (spec.supportsAudio && config.videoGenerateAudio !== "false")),
         videoWatermark: String(spec.supportsWatermark && config.videoWatermark === "true"),
         videoSeed: spec.supportsSeed ? config.videoSeed || "" : "",
@@ -206,7 +227,7 @@ export function normalizeVideoModelConfig(config: VideoConfig, freshParameterMod
     };
 }
 
-export function videoModelRequestParameters(config: VideoConfig, freshParameterModelId?: string | null, resolvedMode?: string): Record<string, unknown> {
+export function videoModelRequestParameters(config: VideoConfig, freshParameterModelId?: string | null, resolvedMode?: string, videoCount = 0): Record<string, unknown> {
     const spec = getVideoModelParameterSpec(config, freshParameterModelId);
     if (!spec) throw new Error("当前视频模型尚未提供参数规格，请选择已配置的视频模型");
     const actualMode = !config.videoMode || config.videoMode === "auto" ? resolvedMode || "auto" : config.videoMode;
@@ -214,6 +235,15 @@ export function videoModelRequestParameters(config: VideoConfig, freshParameterM
     const durationError = omni ? omniDurationError(config, spec, actualMode) : "";
     if (durationError) throw new Error(durationError);
     const normalized = normalizeVideoModelConfig(config, freshParameterModelId, resolvedMode);
+    if (videoParameterModelId(config, freshParameterModelId) === "kling-v4-flash") {
+        return {
+            videoMode: normalized.videoMode, resolution: normalized.vquality,
+            ...(normalized.videoSeconds !== "-1" ? { seconds: Number(normalized.videoSeconds) } : {}),
+            ...(normalized.size !== "source" ? { size: normalized.size } : {}),
+            ...(actualMode === "reference" && videoCount ? { audioSetting: normalized.videoAudioSetting } : {}),
+            ...(normalized.videoNsfwCheck === "true" ? { nsfwCheck: true } : {}),
+        };
+    }
     const magi = videoParameterModelId(config, freshParameterModelId) === "magi-2";
     const randomSeed = magi && normalized.videoSeed.trim() === "-1";
     const seed = spec.supportsSeed && !randomSeed ? parseVideoSeed(normalized.videoSeed, spec.seedMaximum) : undefined;
@@ -268,6 +298,9 @@ export function videoReferenceError(config: Pick<AiConfig, "model" | "videoModel
     if (mode === "reference" && !images.length && !videos.length && !audios.length && !allowIncomplete) return "参考模式需要至少 1 个参考素材";
     if (model === "MiniMax-H3" && audios.length && !images.length && !videos.length && !allowIncomplete) return "MiniMax 音频参考必须搭配参考图或视频";
     if (model === "wan2.7" && mode === "extend" && (images.length > 1 || audios.length)) return "Wan 续写仅支持 1 段视频及可选 1 张尾帧，不能使用音频或首帧";
+    const kling = model === "kling-v4-flash";
+    if (kling && (mode === "edit" || mode === "extend") && videos.length > 1) return "编辑或续写仅支持 1 段源视频";
+    if (kling && mode === "extend" && images.length) return "续写仅接受源视频，请移除图片";
     const requestedSeconds = Number(config.videoSeconds);
     const outputSeconds = Number.isInteger(requestedSeconds) && requestedSeconds >= spec.seconds[0] && requestedSeconds <= spec.seconds[1] ? requestedSeconds : 5;
     if (model === "wan2.7" && mode === "extend" && videos.some((video) => video.durationMs !== undefined && video.durationMs >= outputSeconds * 1000)) return "Wan 续写的输出总时长必须大于源视频时长，请增加生成时长";
@@ -276,6 +309,7 @@ export function videoReferenceError(config: Pick<AiConfig, "model" | "videoModel
         if (image.type && !["image/jpeg", "image/png", "image/webp"].includes(image.type)) return `图片${index + 1} 仅支持 JPEG/PNG/WebP`;
         if (image.bytes !== undefined && (image.bytes <= 0 || image.bytes > 10 * 1024 * 1024)) return `图片${index + 1} 需为非空文件且不超过当前上传入口的 10MB 限制`;
         if ((model === "MiniMax-H3" || isSeedanceVideoModel(model)) && image.width && image.height && !validDimensions(image.width, image.height, sizeBounds)) return `图片${index + 1} 的宽高或比例不符合模型要求（边长 ${sizeBounds[0]}–${sizeBounds[1]}px，比例 ${sizeBounds[2]}–${sizeBounds[3]}）`;
+        if (kling && image.width !== undefined && image.height !== undefined && !validDimensions(image.width, image.height, [300, Infinity, 0.4, 2.5])) return "可灵图片宽高至少 300px，宽高比需在 2:5–5:2 之间";
         if (model === "happyhorse-1.1" && mode === "first-frame" && image.width && image.height && (Math.min(image.width, image.height) < 300 || image.width / image.height < 0.4 || image.width / image.height > 2.5)) return "HappyHorse 首帧短边至少 300px，宽高比需在 0.4–2.5 之间";
         if (model === "happyhorse-1.1" && mode === "reference" && image.width && image.height && (image.width / image.height < 0.4 || image.width / image.height > 2.5)) return "HappyHorse 参考图宽高比需在 0.4–2.5 之间";
     }
@@ -286,20 +320,22 @@ export function videoReferenceError(config: Pick<AiConfig, "model" | "videoModel
             const formats = kind === "视频" ? ["video/mp4", "video/quicktime"] : ["audio/mpeg", "audio/mp3", "audio/wav", "audio/x-wav", "audio/wave"];
             if (item.type && !formats.includes(item.type)) return `${label} 格式不支持，请使用${kind === "视频" ? " MP4/MOV" : " WAV/MP3"}`;
             if (item.bytes !== undefined && (item.bytes <= 0 || item.bytes > maxMB * 1024 * 1024)) return `${label} 需为非空文件且不超过 ${maxMB}MB`;
+            if (kling && mode === "extend") continue;
             if (item.durationMs !== undefined) {
-                const min = kind === "视频" && mode === "edit" && !omni ? 4 : duration[0];
+                const min = kind === "视频" && mode === "edit" && !omni && !kling ? 4 : duration[0];
                 if (omni && (!Number.isFinite(item.durationMs) || item.durationMs <= 0 || item.durationMs > 15_000)) return `${label} 必须具有有效时长且不超过 15 秒`;
                 if (!Number.isFinite(item.durationMs) || item.durationMs < min * 1000 || item.durationMs > duration[1] * 1000) return `${label} 时长需要在 ${min}–${duration[1]} 秒之间`;
                 sum += item.durationMs;
             }
             if (kind === "视频") {
                 const video = item as ReferenceVideo;
-                if (!omni && model !== "magi-2" && video.width && video.height) {
+                if (kling && [video.width, video.height].some(side => side !== undefined && !(side >= 700 && side <= 4553))) return `${label} 宽高均须在 700–4553px 之间`;
+                if (!kling && !omni && model !== "magi-2" && video.width && video.height) {
                     if (!validDimensions(video.width, video.height, sizeBounds)) return `${label} 宽高或比例不符合模型要求（边长 ${sizeBounds[0]}–${sizeBounds[1]}px，比例 ${sizeBounds[2]}–${sizeBounds[3]}）`;
                     if (isSeedanceVideoModel(model) && (video.width * video.height < 409600 || video.width * video.height > 8295044)) return `${label} 像素总量需在 409600–8295044 之间`;
                 }
                 const minFps = model === "MiniMax-H3" ? 23.976 : 24;
-                if (!omni && model !== "magi-2" && model !== "wan2.7" && video.fps !== undefined && (video.fps < minFps || video.fps > 60)) return `${label} 帧率需在 ${minFps}–60 FPS 之间`;
+                if (!kling && !omni && model !== "magi-2" && model !== "wan2.7" && video.fps !== undefined && (video.fps < minFps || video.fps > 60)) return `${label} 帧率需在 ${minFps}–60 FPS 之间`;
             }
         }
         if (sum > total * 1000) return `参考${kind}总时长不能超过 ${total} 秒`;

@@ -28,6 +28,7 @@ export function canvasModelPresentation(label: string) {
         "seedream-5-5": "豆包生图",
         "nano2.1": "Nano Banana 2.1", "nano2": "Nano Banana 2",
         "gpt6-astra": "GPT-6 Astra", "gpt-6-astra": "GPT-6 Astra",
+        "kling-v4-flash": "Kling V4 Flash",
         "happyhorse1.1": "HappyHorse 1.1", "mj-blend": "Midjourney Blend", "grok2": "Grok Image 2",
     };
     const name = names[visibleName.toLowerCase()] || visibleName;
@@ -42,6 +43,7 @@ export function canvasModelPresentation(label: string) {
         [/deepseek/i, "DeepSeek", "/icons/deepseek.svg"],
         [/\bglm\b|智谱/i, "智谱", "/icons/glm.svg"],
         [/midjourney|\bmj\b/i, "Midjourney"],
+        [/kling|可灵/i, "可灵"],
         [/happyhorse/i, "HappyHorse"],
     ];
     const match = families.find(([pattern]) => pattern.test(name));

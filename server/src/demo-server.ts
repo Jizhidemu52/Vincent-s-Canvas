@@ -23,6 +23,7 @@ import { billedDemoCredits, resolveStandaloneDemoUser } from "./demo-standalone-
 import { serveStandaloneWeb } from "./demo-standalone-web";
 import { recraftTools, recraftProviderId, isRecraftAction, type RecraftAction } from "../../shared/recraft-tools";
 import { runRecraftImage, validateRecraftSource } from "./recraft-image";
+import { queryProviderTaskStatus } from "./provider-status-query";
 import { ProviderSubmissionRejected } from "./provider-submission-policy";
 import { ApiMartImageProviderFailure, ApiMartImageQueryRetryable, apiMartImageModel, preflightApiMartImageRequest, runApiMartImageTask } from "./apimart-image";
 import { createDemoMarkProvider } from "./demo-mark-provider";
@@ -616,15 +617,18 @@ async function callDemoGemini(input: { input: DemoResponseInput[]; tools: DemoRe
 const demoPort = Number(process.env.DEMO_PORT || 3100);
 
 const demoSourceProbes = new WeakMap<Uint8Array, MediaMetadata>();
-async function createProviderVideoSources(_model: SupportedVideoModelId, sources: DemoAsset[]) {
+const demoStreamProbes = new WeakMap<Uint8Array, MediaMetadata>();
+async function createProviderVideoSources(model: SupportedVideoModelId, sources: DemoAsset[], parameters: VideoProviderParameters = {}) {
   const verified: DemoAsset[] = [];
   for (const source of sources) {
     const material = materializeDemoAsset(source);
-    const metadata = demoSourceProbes.get(material.bytes) || await probeMediaBytes(material.bytes, material.mimeType);
-    demoSourceProbes.set(material.bytes, metadata);
+    const videoStreamDuration = model === "kling-v4-flash" && parameters.videoMode !== "extend" && material.mimeType.startsWith("video/");
+    const cache = videoStreamDuration ? demoStreamProbes : demoSourceProbes;
+    const metadata = cache.get(material.bytes) || await probeMediaBytes(material.bytes, material.mimeType, videoStreamDuration);
+    cache.set(material.bytes, metadata);
     verified.push({ ...material, metadata });
   }
-  const prepared = createDemoProviderVideoSources(verified, demoPublicAssetOrigin, demoPublicVideoAssetAccess);
+  const prepared = createDemoProviderVideoSources(verified, demoPublicAssetOrigin, demoPublicVideoAssetAccess, model === "kling-v4-flash");
   if (prepared.sources.some(source => !isPublicHttpUrl(source.publicUrl || ""))) {
     revokeProviderVideoSources(prepared.accessTokens);
     throw new Error("视频参考素材尚无自有公开 HTTP(S) URL；本地演示不上传素材到供应商，请使用已配置素材入口的正式服务");
@@ -1397,7 +1401,7 @@ Bun.serve({
         input.parameters = parameters;
         let accessTokens: string[] = [];
         try {
-          const providerSources = await createProviderVideoSources(modelId, sources);
+          const providerSources = await createProviderVideoSources(modelId, sources, parameters);
           accessTokens = providerSources.accessTokens;
           const checked = preflightVideoSources(modelId, videoPreflightPrompt(input), parameters, providerSources.sources);
           Object.assign(parameters, checked.normalized);
@@ -1840,11 +1844,11 @@ Bun.serve({
       const modelId = model.modelId as SupportedVideoModelId;
       let accessTokens: string[] = [];
       try {
-        const providerSources = await createProviderVideoSources(modelId, sources);
+        const providerSources = await createProviderVideoSources(modelId, sources, input.parameters);
         accessTokens = providerSources.accessTokens;
         const parameters = videoMotionParameters(input.parameters || {}, input.promptInput, sources.map(source => source.mimeType), modelId);
         const preflight = preflightVideoSources(modelId, videoPreflightPrompt(input), parameters, providerSources.sources);
-        return json({ ok: true, requestId: input.requestId || crypto.randomUUID(), normalized: { ...preflight.normalized, ...(input.promptInput?.scene === "video-motion" && modelId !== "gemini-omni-1.2-flash" ? { generateAudio: parameters.generateAudio !== false } : {}) } });
+        return json({ ok: true, requestId: input.requestId || crypto.randomUUID(), normalized: { ...preflight.normalized, ...(input.promptInput?.scene === "video-motion" && modelId !== "gemini-omni-1.2-flash" && modelId !== "kling-v4-flash" ? { generateAudio: parameters.generateAudio !== false } : {}) } });
       } catch (error) {
         return json({ error: "INVALID_VIDEO_INPUT", message: error instanceof Error ? error.message : "Invalid video parameters" }, 400);
       } finally {
@@ -2656,7 +2660,7 @@ async function callVideoProvider(
   onSubmitted?: (upstreamTaskId: string) => void,
   onSubmissionStarting?: () => void,
 ) {
-  const resolved = await createProviderVideoSources(model, sources);
+  const resolved = await createProviderVideoSources(model, sources, parameters);
   try {
   const uploadedSources = await prepareVideoProviderSources({ model, prompt, parameters, sources: resolved.sources, ...provider });
   const { body } = buildVideoProviderRequest(model, prompt, parameters, uploadedSources);
@@ -2699,16 +2703,13 @@ async function downloadDemoVideoResult(task: DemoTask, url: string): Promise<Dem
 }
 
 async function pollVideoProviderTask(model: SupportedVideoModelId, taskId: string, provider: DemoVideoProvider) {
-  const deadline = Date.now() + 20 * 60_000;
+  const deadline = model === "kling-v4-flash" ? Infinity : Date.now() + 20 * 60_000;
   while (Date.now() < deadline) {
     await Bun.sleep(2_000);
-    const statusResponse = await fetch(
+    const statusResponse = await queryProviderTaskStatus(
       `${provider.baseUrl}${videoTaskStatusPath(taskId)}`,
-      {
-        headers: { authorization: `Bearer ${provider.apiKey}` },
-        signal: AbortSignal.timeout(60_000),
-      },
-    );
+      { authorization: `Bearer ${provider.apiKey}` },
+    ).catch(() => { throw new Error(`${model} status check failed: 无法连接上游，可恢复查询原任务`); });
     if (!statusResponse.ok)
       throw new Error(
         `${model} status check failed: ${statusResponse.status}`,

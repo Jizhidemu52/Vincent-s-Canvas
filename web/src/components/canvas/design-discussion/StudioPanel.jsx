@@ -327,6 +327,7 @@ export function StudioPanel({
                   ? (item.parameterModelId || item.modelId) === "seedance-2-5-flash"
                   : item.imageParameterProfile === "seedream55",
           ) || models[0];
+    const klingVideo = video && (chosenModel?.parameterModelId || chosenModel?.modelId) === "kling-v4-flash";
     const magiVideo = video && (chosenModel?.parameterModelId || chosenModel?.modelId) === "magi-2";
     const batch = session.proposalBatch;
     const stale = batch && batch.fingerprint !== fingerprint(session);
@@ -1293,7 +1294,7 @@ export function StudioPanel({
                                         value={session.videoSeconds || 6}
                                         onChange={(event) => update({ videoSeconds: Number(event.target.value) })}
                                     >
-                                        {(magiVideo ? Array.from({ length: 27 }, (_, i) => i + 4) : [4, 5, 6, 8, 10, 15]).map((seconds) => (
+                                        {(klingVideo ? Array.from({ length: 18 }, (_, i) => i + 3) : magiVideo ? Array.from({ length: 27 }, (_, i) => i + 4) : [4, 5, 6, 8, 10, 15]).map((seconds) => (
                                             <option key={seconds} value={seconds}>
                                                 {seconds}
                                             </option>

@@ -1,3 +1,4 @@
+import { canvasVideoConfig } from "@/lib/canvas/canvas-video-config";
 import type { CanvasImageAngleParams } from "@/components/canvas/canvas-node-angle-dialog";
 import { type NodeGenerationInput } from "@/components/canvas/canvas-node-generation";
 import type { CanvasNodeGenerationMode } from "@/components/canvas/canvas-node-prompt-panel";
@@ -154,13 +155,7 @@ export function buildGenerationConfig(config: AiConfig, node: CanvasNodeData | u
         quality: mode === "image" ? node?.metadata?.quality ?? recorded?.quality ?? config.quality ?? defaultConfig.quality : node?.metadata?.quality || config.quality || defaultConfig.quality,
         imageOptions: node?.metadata?.imageOptions ?? recorded?.imageOptions ?? config.imageOptions,
         size: node?.metadata?.size || recorded?.size || config.size || defaultConfig.size,
-        videoSeconds: node?.metadata?.seconds || config.videoSeconds || defaultConfig.videoSeconds,
-        videoMode: node?.metadata?.videoMode || config.videoMode || defaultConfig.videoMode,
-        vquality: node?.metadata?.vquality || config.vquality || defaultConfig.vquality,
-        videoGenerateAudio: node?.metadata?.generateAudio || config.videoGenerateAudio || defaultConfig.videoGenerateAudio,
-        videoWatermark: node?.metadata?.watermark || config.videoWatermark || defaultConfig.videoWatermark,
-        videoSeed: node?.metadata?.videoSeed ?? config.videoSeed ?? "",
-        videoOutputFormat: node?.metadata?.videoOutputFormat || config.videoOutputFormat || "mp4",
+        ...canvasVideoConfig(config, node?.metadata),
         audioVoice: node?.metadata?.audioVoice || config.audioVoice || defaultConfig.audioVoice,
         audioFormat: node?.metadata?.audioFormat || config.audioFormat || defaultConfig.audioFormat,
         audioSpeed: node?.metadata?.audioSpeed || config.audioSpeed || defaultConfig.audioSpeed,

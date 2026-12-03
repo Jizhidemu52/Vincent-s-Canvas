@@ -1973,6 +1973,8 @@ const LegacyCanvasAssistantPanel = memo(function LegacyCanvasAssistantPanel({
             videoGenerateAudio: metadata.generateAudio ?? turn.config.videoGenerateAudio,
             videoWatermark: metadata.watermark ?? turn.config.videoWatermark,
             videoSeed: metadata.videoSeed ?? turn.config.videoSeed,
+            videoAudioSetting: metadata.videoAudioSetting ?? turn.config.videoAudioSetting,
+            videoNsfwCheck: metadata.videoNsfwCheck ?? turn.config.videoNsfwCheck,
             videoOutputFormat: metadata.videoOutputFormat ?? turn.config.videoOutputFormat,
             audioVoice: metadata.audioVoice || turn.config.audioVoice,
             audioFormat: metadata.audioFormat || turn.config.audioFormat,

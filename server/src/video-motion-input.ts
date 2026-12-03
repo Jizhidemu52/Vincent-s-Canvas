@@ -30,7 +30,7 @@ export function videoMotionParameters(parameters: Record<string, unknown>, promp
     : undefined;
   // Omni's sound choices are prompt preferences, not an output mute switch.
   const { generateAudio: _generateAudio, ...omniParameters } = parameters;
-  return { ...(model === "gemini-omni-1.2-flash" ? omniParameters : { ...parameters, generateAudio: motion.audio !== "none" }),
+  return { ...(model === "gemini-omni-1.2-flash" || model === "kling-v4-flash" ? omniParameters : { ...parameters, generateAudio: motion.audio !== "none" }),
     ...(videoMode ? { videoMode } : {}),
   };
 }

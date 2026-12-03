@@ -22,9 +22,10 @@ export function createVideoMotionInput(userText: string, settings: VideoMotionSe
     const spec = getVideoModelParameterSpec(config);
     const motion = normalizeVideoMotionSettings(settings);
     if (spec?.nativeAudio && motion.audio === "none") motion.audio = "ambient";
+    const followsDuration = mode === "edit" && (spec?.nativeAudio || (spec?.editDurationOptional && config.videoSeconds === "-1"));
     return {
         scene: "video-motion", mode: "video", outputLanguage: "zh", userText,
-        fields: { ...motion, ...(spec?.nativeAudio && mode === "edit" ? {} : { duration: Number(config.videoSeconds) }), ratio: config.size, resolution: config.vquality, video_mode: mode, generate_audio: spec?.nativeAudio || config.videoGenerateAudio === "true" },
+        fields: { ...motion, ...(followsDuration ? {} : { duration: Number(config.videoSeconds) }), ...(config.size === "source" ? {} : { ratio: config.size }), resolution: config.vquality, video_mode: mode, ...(spec?.editDurationOptional ? {} : { generate_audio: spec?.nativeAudio || config.videoGenerateAudio === "true" }) },
         referenceRoles: Array.from({ length: counts.images }, (_, index) => (mode === "first-frame" || mode === "first-last-frame") && index === 0 ? "首帧" : mode === "first-last-frame" && index === 1 ? "尾帧" : `参考图片${index + 1}`),
     };
 }

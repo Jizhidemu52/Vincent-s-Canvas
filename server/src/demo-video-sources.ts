@@ -15,13 +15,13 @@ export function resolveOwnedDemoVideoSources<T extends DemoVideoAsset>(sourceUrl
   });
 }
 
-export function createDemoProviderVideoSources(sources: DemoVideoAsset[], publicOrigin: string, grants: Map<string, AccessGrant>) {
+export function createDemoProviderVideoSources(sources: DemoVideoAsset[], publicOrigin: string, grants: Map<string, AccessGrant>, grantImages = false) {
   const accessTokens: string[] = [];
   const providerSources: ProviderVideoSource[] = sources.map((source) => {
     // Only these numeric metadata fields may cross the trust boundary. In particular,
     // metadata.upstreamUrl/publicUrl never overrides a URL set by the server.
     const material = { mimeType: source.mimeType, bytes: source.bytes, ...videoSourceMetadata(source.metadata) };
-    if (source.mimeType.startsWith("image/")) return { ...material, publicUrl: "asset://pending-image-upload" };
+    if (!grantImages && source.mimeType.startsWith("image/")) return { ...material, publicUrl: "asset://pending-image-upload" };
     if (source.upstreamUrl && isPublicHttpsUrl(source.upstreamUrl)) return { ...material, publicUrl: source.upstreamUrl };
     if (!isPublicHttpsUrl(publicOrigin)) return material;
     const accessToken = crypto.randomUUID();

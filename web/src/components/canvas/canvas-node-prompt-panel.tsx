@@ -1,3 +1,4 @@
+import { canvasVideoConfig, videoConfigPatch } from "@/lib/canvas/canvas-video-config";
 import { CanvasEntryUsage } from "@/components/canvas/canvas-entry-usage";
 import { displayNotice } from "@/hooks/use-display-text";
 import { staticUiText } from "@/lib/static-ui-copy";
@@ -21,7 +22,7 @@ import { buildNodeGenerationContext } from "./canvas-node-generation";
 import { CanvasGenerationRecordDetails } from "./canvas-generation-record-details";
 import { CanvasPersistedMediaPreview } from "./canvas-persisted-media-preview";
 import { canvasNodePromptPanelInput, createCanvasNodePromptDraft } from "./canvas-node-prompt-panel-state";
-import { normalizeVideoModelConfig, resolveVideoMode, videoReferenceError, withVideoModelDefaults } from "@/lib/video-model-parameters";
+import { klingFirstFramePromptOptional, normalizeVideoModelConfig, resolveVideoMode, videoReferenceError, withVideoModelDefaults } from "@/lib/video-model-parameters";
 import { CanvasImageReferenceDialog } from "./canvas-image-reference-dialog";
 import { ReferenceImageTray } from "@/components/reference-images/reference-image-tray";
 import type { InsertAssetPayload } from "./asset-picker-modal";
@@ -117,6 +118,7 @@ export function CanvasNodePromptPanel({ node, isRunning, onPromptChange, onConfi
     const referenceValidation = mode === "image" ? validateImageReferences(modelOptionName(config.model), imageReferences, profile) : { valid: true, minimum: 0, maximum: 16, supportsReferences: true };
     const videoContext = mode === "video" ? buildNodeGenerationContext(node.id, canvasNodes, canvasConnections, prompt) : null;
     const videoConfig = mode === "video" ? { ...config, ...normalizeVideoModelConfig(config) } : config;
+    const promptOptional = videoContext && klingFirstFramePromptOptional(videoConfig, resolveVideoMode(videoConfig, videoContext.imageCount, videoContext.videoCount, videoContext.audioCount));
     const videoValidation = videoContext ? videoReferenceError(videoConfig, videoContext.referenceImages, videoContext.referenceVideos, videoContext.referenceAudios) : "";
 
     useEffect(() => {
@@ -155,7 +157,7 @@ export function CanvasNodePromptPanel({ node, isRunning, onPromptChange, onConfi
     const submit = () => {
         const text = prompt.trim();
         if (!config.model) { message.warning(displayNotice(modelError || (modelsStatus === "error" ? staticUiText("模型列表加载失败，请打开模型选择器重试") : staticUiText("正在加载模型，请稍候")))); return; }
-        if (!toolEnabled || (requiresPrompt && !text) || isRunning || !referenceValidation.valid || videoValidation || imageInput?.incompleteReferences) return;
+        if (!toolEnabled || (requiresPrompt && !promptOptional && !text) || isRunning || !referenceValidation.valid || videoValidation || imageInput?.incompleteReferences) return;
         promptDraft.flush();
         void rememberCanvasPrompt(text).catch(() => undefined);
         onGenerate(node.id, mode, requiresPrompt ? text : "");
@@ -305,7 +307,7 @@ export function CanvasNodePromptPanel({ node, isRunning, onPromptChange, onConfi
                     ) : mode === "video" ? (
                         <>
                             <ModelPicker toolKey={toolKey} config={config} value={config.model} onChange={(model) => onConfigChange(node.id, { model })} capability="video" onMissingConfig={() => openConfigDialog(true)} />
-                            <CanvasVideoSettingsPopover config={config} referenceCount={videoContext?.imageCount} imageMode={videoContext ? resolveVideoMode(videoConfig, videoContext.imageCount, videoContext.videoCount, videoContext.audioCount) : undefined} buttonClassName="!h-10 !max-w-[170px] !justify-start !rounded-full !px-3" onConfigChange={(key, value) => onConfigChange(node.id, videoConfigPatch(key, value))} />
+                            <CanvasVideoSettingsPopover config={config} referenceCount={videoContext?.imageCount} videoCount={videoContext?.videoCount} imageMode={videoContext ? resolveVideoMode(videoConfig, videoContext.imageCount, videoContext.videoCount, videoContext.audioCount) : undefined} buttonClassName="!h-10 !max-w-[170px] !justify-start !rounded-full !px-3" onConfigChange={(key, value) => onConfigChange(node.id, videoConfigPatch(key, value))} />
                         </>
                     ) : mode === "audio" ? (
                         <>
@@ -319,7 +321,7 @@ export function CanvasNodePromptPanel({ node, isRunning, onPromptChange, onConfi
                     className="!h-10 !min-w-16 shrink-0 !rounded-full !px-3"
                     danger={isRunning}
                     style={isRunning ? undefined : { background: theme.toolbar.primary, borderColor: theme.toolbar.primary }}
-                    disabled={!isRunning && (!toolEnabled || !config.model || (mode === "text" && !config.textModel) || (requiresPrompt && !prompt.trim()) || !referenceValidation.valid || Boolean(videoValidation) || imageInput?.incompleteReferences)}
+                    disabled={!isRunning && (!toolEnabled || !config.model || (mode === "text" && !config.textModel) || (requiresPrompt && !promptOptional && !prompt.trim()) || !referenceValidation.valid || Boolean(videoValidation) || imageInput?.incompleteReferences)}
                     onClick={() => (isRunning ? onStop(node.id) : submit())}
                     aria-label={isRunning ? t("停止生成") : t("生成")}
                 >
@@ -361,13 +363,7 @@ function buildNodeConfig(globalConfig: AiConfig, node: CanvasNodeData, mode: Can
         quality: node.metadata?.quality ?? globalConfig.quality ?? defaultConfig.quality,
         imageOptions: node.metadata?.imageOptions ?? globalConfig.imageOptions,
         size: node.metadata?.size || globalConfig.size || defaultConfig.size,
-        videoSeconds: node.metadata?.seconds || globalConfig.videoSeconds || defaultConfig.videoSeconds,
-        videoMode: node.metadata?.videoMode || globalConfig.videoMode || defaultConfig.videoMode,
-        vquality: node.metadata?.vquality || globalConfig.vquality || defaultConfig.vquality,
-        videoGenerateAudio: node.metadata?.generateAudio || globalConfig.videoGenerateAudio || defaultConfig.videoGenerateAudio,
-        videoWatermark: node.metadata?.watermark || globalConfig.videoWatermark || defaultConfig.videoWatermark,
-        videoSeed: node.metadata?.videoSeed ?? globalConfig.videoSeed ?? "",
-        videoOutputFormat: node.metadata?.videoOutputFormat || globalConfig.videoOutputFormat || "mp4",
+        ...canvasVideoConfig(globalConfig, node.metadata),
         audioVoice: node.metadata?.audioVoice || globalConfig.audioVoice || defaultConfig.audioVoice,
         audioFormat: node.metadata?.audioFormat || globalConfig.audioFormat || defaultConfig.audioFormat,
         audioSpeed: node.metadata?.audioSpeed || globalConfig.audioSpeed || defaultConfig.audioSpeed,
@@ -383,12 +379,6 @@ function promptPlaceholder(mode: CanvasNodeGenerationMode, hasImageContent: bool
     return hasTextContent ? "请输入你想要将本段文本修改成什么" : "请输入你想要生成的文本内容";
 }
 
-function videoConfigPatch(key: keyof AiConfig, value: string) {
-    if (key === "videoSeconds") return { seconds: value };
-    if (key === "videoGenerateAudio") return { generateAudio: value };
-    if (key === "videoWatermark") return { watermark: value };
-    return { [key]: value };
-}
 
 function audioConfigPatch(key: CanvasAudioSettingKey, value: string) {
     if (key === "audioVoice") return { audioVoice: value };

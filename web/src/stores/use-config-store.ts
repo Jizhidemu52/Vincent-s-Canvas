@@ -41,6 +41,8 @@ export type AiConfig = {
     videoGenerateAudio: string;
     videoWatermark: string;
     videoSeed: string;
+    videoAudioSetting?: string;
+    videoNsfwCheck?: string;
     videoOutputFormat: string;
     claudeStream: string;
     claudeThinking: string;
@@ -80,7 +82,7 @@ export const defaultConfig: AiConfig = {
             baseUrl: OPENAI_BASE_URL,
             apiKey: "",
             apiFormat: "openai",
-            models: ["gpt-image-2", "gpt-image-2.5-flare", "gpt-image-2.5-sunburst", "gemini-3.1-flash-image", "doubao-seedance-2.5", "seedance-2-5-flash", "happyhorse-1.1", "magi-2", DEFAULT_SERVER_TEXT_MODEL, "gpt-5.5", "gpt-4o-mini-tts"],
+            models: ["gpt-image-2", "gpt-image-2.5-flare", "gpt-image-2.5-sunburst", "gemini-3.1-flash-image", "doubao-seedance-2.5", "seedance-2-5-flash", "happyhorse-1.1", "kling-v4-flash", "magi-2", DEFAULT_SERVER_TEXT_MODEL, "gpt-5.5", "gpt-4o-mini-tts"],
         },
     ],
     model: DEFAULT_IMAGE_MODEL,
@@ -98,14 +100,16 @@ export const defaultConfig: AiConfig = {
     videoGenerateAudio: "false",
     videoWatermark: "false",
     videoSeed: "",
+    videoAudioSetting: "auto",
+    videoNsfwCheck: "false",
     videoOutputFormat: "mp4",
     claudeStream: "true",
     claudeThinking: "false",
     claudeMaxTokens: "2048",
     systemPrompt: "",
-    models: ["default::gpt-image-2", "default::gpt-image-2.5-flare", "default::gpt-image-2.5-sunburst", "default::gemini-3.1-flash-image", "default::doubao-seedance-2.5", "default::seedance-2-5-flash", "default::happyhorse-1.1", "default::magi-2", `default::${DEFAULT_SERVER_TEXT_MODEL}`, "default::gpt-5.5", "default::gpt-4o-mini-tts"],
+    models: ["default::gpt-image-2", "default::gpt-image-2.5-flare", "default::gpt-image-2.5-sunburst", "default::gemini-3.1-flash-image", "default::doubao-seedance-2.5", "default::seedance-2-5-flash", "default::happyhorse-1.1", "default::kling-v4-flash", "default::magi-2", `default::${DEFAULT_SERVER_TEXT_MODEL}`, "default::gpt-5.5", "default::gpt-4o-mini-tts"],
     imageModels: ["default::gpt-image-2", "default::gpt-image-2.5-flare", "default::gpt-image-2.5-sunburst", "default::gemini-3.1-flash-image"],
-    videoModels: ["default::doubao-seedance-2.5", "default::seedance-2-5-flash", "default::happyhorse-1.1", "default::magi-2"],
+    videoModels: ["default::doubao-seedance-2.5", "default::seedance-2-5-flash", "default::happyhorse-1.1", "default::kling-v4-flash", "default::magi-2"],
     textModels: [`default::${DEFAULT_SERVER_TEXT_MODEL}`, "default::gpt-5.5"],
     audioModels: ["default::gpt-4o-mini-tts"],
     quality: "high",

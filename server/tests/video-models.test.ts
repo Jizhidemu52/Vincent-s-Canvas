@@ -56,6 +56,7 @@ describe("APIMart video model requests", () => {
       "wan2.7",
       "happyhorse-1.1",
       "magi-2",
+      "kling-v4-flash",
     ]);
   });
 
