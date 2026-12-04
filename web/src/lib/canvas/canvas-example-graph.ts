@@ -24,7 +24,7 @@ export function createCanvasExampleGraph(makeId: () => string = nanoid) {
         return node;
     };
     addText(`${CANVAS_EXAMPLE_OVERVIEW_PREFIX}${makeId()}`, "设计教学画布 · 从这里开始", `设计教学画布\n10 份流程画面 · ${Object.keys(canvasExampleControlProof).length} 项按钮配有实操截图\n\n右上“教学目录” → 设计案例：看输入、操作画面和结果。\n按钮详解保留 ${canvasExampleControlSteps.length} 项用法；没有截图的条目标注“未逐项实测”。`, { x: 0, y: 0 }, 1260, 340, 30);
-    addText(`canvas-example-intro-${makeId()}`, "怎么使用这张教学板", "看图\n大图来自隔离本地画布，旁边写明按钮、输入与得到什么。\n\n动手\n到下方练习区操作，或替换成自己的图片。\n\n示例身份\nAI 效果参考不是本次生成记录；配置、工作流和助手草稿均未自动执行。", { x: 0, y: 380 }, 1260, 340, 22);
+    addText(`canvas-example-intro-${makeId()}`, "怎么使用这张教学板", "看图\n第一次使用：右上点“教学目录”，先到第 02 课练习上传图片。\n\n动手\n点第 07 课“到练习”，选中帽图 → 图片编辑 → 矩形。画一个框后保存为新版本，观察两张图。\n\n示例身份\nAI 效果参考不是本次生成记录；配置、工作流和助手草稿均未自动执行。", { x: 0, y: 380 }, 1260, 340, 22);
 
     canvasExampleLessons.forEach((lesson, index) => {
         const x = index % 2 * 2140, y = 900 + Math.floor(index / 2) * 3420;
@@ -81,7 +81,7 @@ export function createCanvasExampleGraph(makeId: () => string = nanoid) {
         } else {
             const practice: Record<Exclude<CanvasExampleLessonId, "nodes" | "config" | "connections" | "batch" | "versions" | "compare">, string> = {
                 view: "输入\n左侧帽款图片。\n\n操作\n选中帽图 → Shift+2；按 H 拖动视野，按 V 回到选择。\n\n结果\n快速定位帽款并查看翻边细节。",
-                local: "输入\n左侧帽款图片。\n\n操作\n图片工具 → 裁剪，框选翻边后确认。\n\n结果\n得到一张独立的翻边细节图。",
+                local: "输入\n左侧帽款图片。\n\n操作\n选中帽图 → 图片编辑，用矩形圈出翻边。画错可用橡皮擦擦掉本次标注。\n\n结果\n点“保存为新版本”，旁边出现带框的新图。",
                 assistant: "输入\n左侧毛衫图。\n\n操作\n打开对话，发送：只讨论这件毛衫，列出换配色时需保留的版型、袖长与针织细节。\n\n结果\n得到毛衫换色的设计检查建议。",
                 delivery: "输入\n左侧女装单品图与当前画布。\n\n操作\n选图 → 下载原件；左上菜单 → 导出画布。\n\n结果\n得到单品原图和画布备份。",
             };

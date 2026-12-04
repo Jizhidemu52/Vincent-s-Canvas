@@ -12,6 +12,7 @@ import { canvasActionMenuItem } from "./canvas-action-menu-item";
 import { LanguageSwitch } from "@/components/layout/language-switch";
 import { canvasTopBarPropsEqual, type CanvasTopBarRenderState } from "@/lib/canvas/canvas-top-bar-render-stability";
 
+const TutorialPlayer = lazy(() => import("@/components/tutorials/tutorial-player"));
 const CanvasShortcutsDialog = lazy(() => import("./canvas-shortcuts-dialog").then(module => ({ default: module.CanvasShortcutsDialog })));
 const UserStatusActions = lazy(() => import("@/components/layout/user-status-actions").then(module => ({ default: module.UserStatusActions })));
 type TopBarProps = Omit<CanvasTopBarRenderState, "onShare"> & { onShare: () => void | boolean | Promise<void | boolean>; onOpenOnboarding?: () => void; onToggleTryout?:()=>void; tryoutOpen?:boolean };
@@ -41,6 +42,7 @@ export const CanvasTopBar = memo(function CanvasTopBar({
     const locale = useUiLocale();
     const display = useDisplayText();
     const titleRef = useRef<HTMLDivElement>(null);
+    const [tutorialOpen, setTutorialOpen] = useState(false);
     const [shortcutsOpen, setShortcutsOpen] = useState(false);
     const [optionsOpen, setOptionsOpen] = useState(false);
     const [copied, setCopied] = useState(false);
@@ -77,6 +79,7 @@ export const CanvasTopBar = memo(function CanvasTopBar({
                         { type: "divider" },
                         canvasActionMenuItem("commands", onOpenCommands),
                         canvasActionMenuItem("shortcuts", () => setShortcutsOpen(true)),
+                        { key: "tutorial-videos", icon: <BookOpen className="size-4" />, label: uiText("画布操作视频"), onClick: () => setTutorialOpen(true) },
                         ...(onOpenOnboarding ? [{ key: "onboarding", icon: <BookOpen className="size-4" />, label: locale === "en-US" ? "Quick start guide" : staticUiText("新手引导"), onClick: onOpenOnboarding }] : []),
                         ...(onOpenExamples ? [canvasActionMenuItem("examples", onOpenExamples, <BookOpen className="size-4" />)] : []),
                         { type: "divider" },
@@ -108,6 +111,7 @@ export const CanvasTopBar = memo(function CanvasTopBar({
                     </div>
                 </div>
             </div>
+            {tutorialOpen && <Suspense fallback={null}><TutorialPlayer topic="canvas" onClose={() => setTutorialOpen(false)} /></Suspense>}
             {shortcutsOpen ? <Suspense fallback={null}><CanvasShortcutsDialog open onClose={() => setShortcutsOpen(false)} /></Suspense> : null}
         </>
     );

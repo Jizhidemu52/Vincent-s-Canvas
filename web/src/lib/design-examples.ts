@@ -93,7 +93,7 @@ export const designExamples: Record<string, DesignExample> = {
         }],
         steps: [
             { title: "输入", detail: "模特毛衫参考图与正常速度展示、拉近细节的要求。" },
-            { title: "操作", detail: "上传参考图，填写要求，选择10秒、1080p并关闭声音后点击“生成视频”。" },
+            { title: "操作", detail: "上传参考图，填写要求，按当前模型可用的时长、画质和声音设置，确认首帧后点击“生成视频”。" },
             { title: "结果", detail: "模特自然侧身展示衣服，随后镜头连续推近领口、肩线与针织细节。" },
         ],
         prompt: "以参考图中的模特和毛衫为准，保持人物身份、衣服款式、配色、领口、肩线与针织纹理不变。10秒连续镜头，1080p，静音。前半段模特以正常真人速度从正面自然侧身再回正，展示衣服整体；后半段镜头连续平稳推近领口、肩线和针织细节。不慢放人物，不突然切镜，不遮挡衣服，不改变服装结构，不添加文字。",
@@ -110,15 +110,15 @@ export const designExamples: Record<string, DesignExample> = {
         prompt: "只把当前这顶帽子的翻边改为低饱和酒红色，帽顶仍为原燕麦色；帽高、翻边宽度、罗纹走向、纱线质感、角度和背景全部保持不变，不加装饰。",
     }),
     "creative-text-to-style": example("creative-text-to-style", {
-        title: "以文生款 · 灰褐色通勤马甲", category: "女装",
-        purpose: "把款式描述变成服装设计图。", location: "创意设计 → 以文生款",
-        media: [asset("womenswear-source", "结果示意 · 三扣 V 领马甲")],
+        title: "以文生款 · 海盐蓝圆筒旅行包", category: "旅行配件",
+        purpose: "把包型、配色与材质要求变成款式图。", location: "创意设计 → 以文生款",
+        media: [asset("coastal-duffel", "结果示意 · 海盐蓝包身与柠檬黄织带")],
         steps: [
-            { title: "输入", detail: "一段明确的马甲款式要求。" },
+            { title: "输入", detail: "明确包型、包身颜色和提手材质。" },
             { title: "操作", detail: "填写“款式描述”，选择模型，点击“生成款式”。" },
-            { title: "结果", detail: "得到马甲款式图。" },
+            { title: "结果", detail: "得到旅行包款式参考，检查圆筒侧片与织带。" },
         ],
-        prompt: "成女通勤系列马甲，灰褐色哑光西装料，V 领，无袖，轻收腰，中臀长度，前中三颗同色纽扣，左右嵌线袋，正面完整白底商品图。简洁都市感，无品牌文字。",
+        prompt: "设计海盐蓝圆筒旅行包，搭配柠檬黄织带提手和一个正面拉链袋。三分之四视角，完整展示包身和提手。",
     }),
     "creative-style-to-sketch": example("creative-style-to-sketch", {
         title: "款生线稿 · 毛衫照片转线稿", category: "毛衫",
@@ -198,15 +198,15 @@ export const designExamples: Record<string, DesignExample> = {
         prompt: "从这条围巾中整理清楚可见的驼色底、棕色细窗格纹，去除围巾轮廓、流苏、阴影和褶皱，平展为正视平面图案参考，保持疏朗格线比例，不新增装饰或文字。",
     }),
     "creative-pattern-colorway": example("creative-pattern-colorway", {
-        title: "图案配色 · 格纹换成米白海军蓝", category: "围巾",
+        title: "图案配色 · 水磨石泳装印花", category: "泳装面料",
         purpose: "为同一花型更换颜色。", location: "创意设计 → 图案配色",
-        media: [asset("pattern-source", "输入 · 驼棕格纹"), asset("pattern", "结果示意 · 米白海军蓝格纹")],
+        media: [asset("terrazzo-source", "输入 · 陶土色碎石纹样"), asset("terrazzo", "结果示意 · 海蓝、青绿与沙金")],
         steps: [
-            { title: "输入", detail: "格纹原图和米白、海军蓝两种目标色。" },
+            { title: "输入", detail: "碎石纹样平面稿和泳装系列目标色板。" },
             { title: "操作", detail: "上传图案、填写“目标色板”，选择模型，点击“生成设计”。" },
-            { title: "结果", detail: "得到米白海军蓝格纹配色图。" },
+            { title: "结果", detail: "查看碎石的轮廓和位置，比较替换后的配色。" },
         ],
-        prompt: "保留格纹线条的形状、粗细、间距和排列，仅把驼色底改为柔和米白、棕色格线改为深海军蓝。不新增格线，不移动图案，不增加纹理或阴影。",
+        prompt: "保留碎石的轮廓、大小和间距，底色用薄荷白，石片换成深海蓝、青绿和沙金，做成泳装平面印花。",
     }),
     "creative-pattern-craft": example("creative-pattern-craft", {
         title: "图案工艺 · 格纹呈现提花质感", category: "围巾",

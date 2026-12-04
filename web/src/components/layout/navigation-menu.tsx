@@ -1,3 +1,4 @@
+import { TutorialButton } from "@/components/tutorials/tutorial-button";
 import { ChevronDown, Menu, Layers } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 import { navigationTools, navigationModuleKey, type NavigationToolSlug } from "@/constant/navigation-tools";
@@ -57,11 +58,12 @@ export function NavigationMenu({ onNavigate, searchText = "" }: { onNavigate?: (
                     const Icon = tool.icon;
                     return <div key={tool.slug} className="group flex items-center">
                         <Link to={tool.path} onClick={onNavigate} aria-current={tool.slug === active || tool.slug === "prompts" && active === "my-prompts" ? "page" : undefined} className="wb-nav-link flex h-9 min-w-0 flex-1 items-center gap-2 rounded-lg px-3"><Icon className="size-4 shrink-0" /><span className="min-w-0 truncate">{uiText(tool.label)}</span></Link>
+                        <TutorialButton topic={tool.slug} label={uiText(tool.label)} />
                     </div>;
                 })}</div>}
-                {section.key === "workspace" && matches("工作台") && <Link to="/" onClick={onNavigate} aria-current={pathname === "/" ? "page" : undefined} className="wb-nav-link flex h-9 items-center gap-3 rounded-lg px-3"><Menu className="size-4" />{uiText("工作台")}</Link>}
+                {section.key === "workspace" && matches("工作台") && <div className="flex items-center"><Link to="/" onClick={onNavigate} aria-current={pathname === "/" ? "page" : undefined} className="wb-nav-link flex h-9 flex-1 items-center gap-3 rounded-lg px-3"><Menu className="size-4" />{uiText("工作台")}</Link><TutorialButton topic="home" label={uiText("工作台")}/></div>}
             </section>;
         })}
-        {scenes.some(p => matches(p.title))&&<section className="space-y-2"><h3 className="px-2 text-xs font-semibold text-muted-foreground">{uiText("创意场景")}</h3>{scenes.filter(p => matches(p.title)).map(p=><Link key={p.id} to={buildCreativePresetHref(p)} onClick={onNavigate} aria-current={pathname===buildCreativePresetHref(p)?"page":undefined} className="wb-nav-link flex h-9 items-center gap-2 rounded-lg px-3"><Layers className="size-4 shrink-0"/>{uiText(p.title)}</Link>)}</section>}
+        {scenes.some(p => matches(p.title))&&<section className="space-y-2"><h3 className="px-2 text-xs font-semibold text-muted-foreground">{uiText("创意场景")}</h3>{scenes.filter(p => matches(p.title)).map(p=><div key={p.id} className="flex items-center"><Link to={buildCreativePresetHref(p)} onClick={onNavigate} aria-current={pathname===buildCreativePresetHref(p)?"page":undefined} className="wb-nav-link flex h-9 min-w-0 flex-1 items-center gap-2 rounded-lg px-3"><Layers className="size-4 shrink-0"/>{uiText(p.title)}</Link><TutorialButton topic={p.id} label={uiText(p.title)}/></div>)}</section>}
     </div>;
 }

@@ -52,9 +52,9 @@ export const canvasExampleLessons = [
         id: "local", number: "07", title: "图片编辑与局部改色", product: "hat", productName: "帽子",
         scenario: "准备针织帽翻边细节，再决定是否需要 AI 改色",
         prepare: "一张针织帽原图。",
-        action: "用裁剪提取翻边细节；需要改色时打开局部重绘，涂选翻边并写“改为酒红”。",
-        result: "得到翻边细节图或局部改色图。",
-        location: "选中图片 → 更多图片工具 → 裁剪、编辑图片、局部重绘",
+        action: "选中帽图，在图片面板点“图片编辑”，用矩形框住翻边，点“保存为新版本”。要实际改色，再对新图提出“仅将框内翻边改为酒红，去掉标记”的要求。",
+        result: "帽图旁出现带框的新图，并与原图连线。可以分别选中两张图查看。",
+        location: "选中帽图 → 图片面板 → 图片编辑；改色另选涂抹局部",
     },
     {
         id: "compare", number: "08", title: "对比、分组与排版", product: "bag", productName: "包包",

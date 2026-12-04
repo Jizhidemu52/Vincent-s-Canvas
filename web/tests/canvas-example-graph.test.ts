@@ -148,7 +148,7 @@ describe("independent design teaching canvas", () => {
             expect(canvasExampleControlProof[key]?.annotation?.length).toBeGreaterThan(20);
         }
         expect(Object.keys(canvasExampleControlProof)).toHaveLength(50);
-        expect(canvasExampleControlSteps.filter(item => !canvasExampleControlProof[item.key])).toHaveLength(650);
+        expect(canvasExampleControlSteps.filter(item => !canvasExampleControlProof[item.key])).toHaveLength(653);
     });
 
     test("group operations and arrangement controls have 23 matching local-operation captures", () => {

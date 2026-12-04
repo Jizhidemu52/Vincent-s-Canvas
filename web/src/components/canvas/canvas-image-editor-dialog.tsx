@@ -56,6 +56,7 @@ const tools = [
     ["arrow", "箭头", ArrowUpRight],
     ["rectangle", "矩形", Square],
     ["text", "文字", Type],
+    ["eraseAnnotation", "橡皮擦", Eraser],
     ["mosaic", "马赛克", Grid2x2],
     ["resize", "尺寸", Scaling],
 ] as const;
@@ -76,6 +77,7 @@ type Gesture = {
     points: EditorPoint[];
     crop?: EditorRect;
     handle?: Handle;
+    erased?: Set<number>;
     index?: number;
     endpoint?: "start" | "end";
 };
@@ -326,12 +328,12 @@ export function CanvasImageEditorDialog({
     function local(index: number, p: EditorPoint) {
         return matrices[index].inverse().transformPoint(p);
     }
-    function hit(p: EditorPoint) {
+    function hit(p: EditorPoint, excluded?: Set<number>) {
         const ctx = overlay.current?.getContext("2d");
         if (!ctx) return -1;
         return ops.findLastIndex(
             (o, i) =>
-                isAnnotation(o) &&
+                !excluded?.has(i) && isAnnotation(o) &&
                 hitsAnnotation(o, local(i, p), 6 / (scale * Math.max(0.001, Math.hypot(matrices[i].a, matrices[i].b))), ctx),
         );
     }
@@ -402,6 +404,18 @@ export function CanvasImageEditorDialog({
             color,
         };
     }
+    function eraseAlong(g: Gesture, end: EditorPoint, first = false) {
+        const erased = g.erased!;
+        const steps = Math.ceil(Math.hypot(end.x - g.end.x, end.y - g.end.y) * scale / 6);
+        const before = erased.size;
+        for (let i = first ? 0 : 1; i <= steps; i++) {
+            const t = steps ? i / steps : 0;
+            const index = hit({ x: g.end.x + (end.x - g.end.x) * t, y: g.end.y + (end.y - g.end.y) * t }, erased);
+            if (index >= 0) erased.add(index);
+        }
+        g.end = end;
+        return erased.size !== before;
+    }
     function down(e: PointerEvent<HTMLCanvasElement>) {
         if (!image || saving || gesture.current || e.button !== 0 || tool === "resize") return;
         e.preventDefault();
@@ -441,13 +455,19 @@ export function CanvasImageEditorDialog({
                 return;
             }
         }
+        if (tool === "eraseAnnotation") {
+            g.erased = new Set();
+            if (eraseAlong(g, p, true)) drawPreview(g);
+        }
         gesture.current = g;
         e.currentTarget.setPointerCapture(e.pointerId);
     }
     function move(e: PointerEvent<HTMLCanvasElement>) {
         const g = gesture.current;
         if (!g || g.pointer !== e.pointerId) return;
-        g.end = point(e);
+        if (g.erased) {
+            if (!eraseAlong(g, point(e))) return;
+        } else g.end = point(e);
         if (tool === "text") return;
         if (g.crop) {
             setDraft(resizedCrop(g));
@@ -464,6 +484,11 @@ export function CanvasImageEditorDialog({
         const el = overlay.current,
             ctx = el?.getContext("2d");
         if (!el || !ctx || !base.current || !image) return;
+        if (g.erased) {
+            renderEditorDocument(el, image, ops.filter((_, i) => !g.erased!.has(i)), rasterScale);
+            base.current.style.visibility = "hidden";
+            return;
+        }
         const op = editOp(g);
         if (g.index !== undefined) {
             renderEditorDocument(
@@ -489,6 +514,12 @@ export function CanvasImageEditorDialog({
     function up(e: PointerEvent<HTMLCanvasElement>) {
         const g = gesture.current;
         if (!g || g.pointer !== e.pointerId) return;
+        if (g.erased) {
+            eraseAlong(g, point(e));
+            if (g.erased.size) record(ops.filter((_, i) => !g.erased!.has(i)));
+            clearGesture();
+            return;
+        }
         g.end = point(e);
         if (tool === "text") {
             clearGesture();
@@ -732,6 +763,7 @@ export function CanvasImageEditorDialog({
                     </div>
                     <aside>
                         <h3>{t(selectedLabel)}</h3>
+                        {tool === "eraseAnnotation" && <p>{t("点按或拖过标注即可擦除，底图保留。")}</p>}
                         {tool === "crop" && (
                             <>
                                 <p>{t("拖边角调整范围，拖框内移动选区。")}</p>

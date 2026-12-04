@@ -8,6 +8,7 @@ import { canvasExampleControlProof } from "@/lib/canvas/canvas-example-practices
 import { useThemeStore } from "@/stores/use-theme-store";
 import type { CanvasNodeData } from "@/types/canvas";
 import { useDisplayText } from "@/hooks/use-display-text";
+import { TutorialButton } from "@/components/tutorials/tutorial-button";
 import { displayText } from "@/lib/display-translations";
 
 /** Navigation changes the viewport only; it never edits, selects, or executes lesson nodes. */
@@ -54,6 +55,7 @@ export function CanvasExampleNavigator({ nodes, onNavigate }: { nodes: CanvasNod
         {open ? <div id="canvas-example-directory" className="mt-2 w-[340px] max-w-full overflow-y-auto rounded-xl border p-3" style={{ maxHeight: "calc(100dvh - 200px)", background: theme.node.panel, color: theme.node.text, borderColor: theme.node.stroke }}>
             <div className="mb-2 flex items-center justify-between gap-3">
                 <button type="button" className="min-h-9 text-sm font-medium hover:underline" onClick={() => navigate(nodes.filter(node => node.id.startsWith(CANVAS_EXAMPLE_OVERVIEW_PREFIX) || node.id.startsWith("canvas-example-intro-")).map(node => node.id))}>{t("回到使用说明")}</button>
+                <TutorialButton topic="canvas" label="自由画布" caption="操作视频" />
                 <button type="button" className="cw-icon" aria-label={t("关闭教学目录")} onClick={() => { setOpen(false); trigger.current?.focus(); }}><X className="size-4" /></button>
             </div>
             <p className="mb-3 text-xs leading-5" style={{ color: theme.node.muted }}>{t("看实际操作画面，到练习区动手。标注“实操截图”的按钮已有对应画面；其余为用法说明，未逐项实测。")}</p>

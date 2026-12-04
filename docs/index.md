@@ -1,6 +1,8 @@
 # 无线画布文档导航
 - [自由画布图片编辑器（临时设计稿）](canvas-image-editor-design.md)。
 
+- [板块操作视频与画布教学设计](navigation-tutorial-design.md)
+
 ## 使用与部署
 
 - [操作手册](manual/user-guide.md)：画布、创意设计、图片、视频、聊天、素材与后台。

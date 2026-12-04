@@ -421,3 +421,28 @@ test("large-image preview and full export preserve proportional strokes, mosaic 
     expect(result.preview).toBeGreaterThanOrEqual(17);
     expect(result.preview).toBeLessThanOrEqual(19);
 });
+
+test("annotation eraser removes two marks in one stroke and restores the original pixels", async ({page}) => {
+    await page.goto("/__generation?tool=editor");
+    const stage = page.getByLabel("图片编辑画布");
+    const raster = page.getByLabel("编辑图片预览");
+    const pixels = () => raster.evaluate(el => (el as HTMLCanvasElement).toDataURL());
+    const tool = (name: string) => page.getByRole("button", {name, exact: true});
+    await tool("矩形").click();
+    await expect(page.getByRole("dialog")).not.toHaveClass(/ant-zoom-(?:enter|appear)/);
+    const original = await pixels();
+    const box = (await stage.boundingBox())!;
+    const x = box.x + 25, y = box.y + 25;
+    await drag(page, x, y, 24, 24);
+    await tool("箭头").click();
+    await drag(page, x + 65, y, 0, 30);
+    const marked = await pixels();
+    expect(marked).not.toBe(original);
+    await tool("橡皮擦").click();
+    await drag(page, x - 10, y + 12, 90, 0);
+    await expect.poll(pixels).toBe(original);
+    await tool("撤销图片编辑").click();
+    await expect.poll(pixels).toBe(marked);
+    await tool("重做图片编辑").click();
+    await expect.poll(pixels).toBe(original);
+});
