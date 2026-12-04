@@ -10,7 +10,7 @@ import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
 const cloud = "/api/assets/cloud-original/content";
 const image = { url: "blob:result", storageKey: "image:result", width: 768, height: 1024, mimeType: "image/png", bytes: 8 };
 
-function harness(metadata: CanvasNodeData["metadata"], options: { resolve?: () => Promise<string>; process?: () => Promise<Blob>; wait?: () => Promise<boolean>; prepare?: () => Promise<void> } = {}) {
+function harness(metadata: CanvasNodeData["metadata"], options: { resolve?: () => Promise<string>; process?: () => Promise<Blob>; wait?: () => Promise<boolean>; flush?: () => Promise<void>; prepare?: () => Promise<void> } = {}) {
     const node: CanvasNodeData = { id: "original", type: CanvasNodeType.Image, title: "原始设计", width: 300, height: 400, position: { x: 0, y: 0 }, metadata: { originalFileName: "original.webp", mimeType: "image/webp", ...metadata } };
     const nodesRef = { current: [node] };
     const reads: unknown[][] = [], processing: unknown[][] = [], uploads: unknown[] = [], references: any[] = [], errors: string[] = [], adaptations: unknown[][] = [], dimensions: string[] = [];
@@ -41,7 +41,7 @@ function harness(metadata: CanvasNodeData["metadata"], options: { resolve?: () =
             resolveImageUrl: async (...values: unknown[]) => { reads.push(values); return options.resolve ? options.resolve() : "blob:resolved-original"; },
             uploadImage: async (value: unknown) => { uploads.push(value); return { ...image, storageKey: `image:upload-${uploads.length}` }; },
         },
-        "@/stores/canvas/use-canvas-store": { flushCanvasPersistence: async () => {}, useCanvasStore: { getState: () => ({ updateProject() {} }) } },
+        "@/stores/canvas/use-canvas-store": { flushCanvasPersistence: options.flush || (async () => {}), useCanvasStore: { getState: () => ({ updateProject() {} }) } },
         "@/lib/canvas/canvas-image-edit": { createCanvasImageEditVersion },
         "@/stores/use-asset-store": { useAssetStore: { getState: () => ({ addAsset() {} }) } },
         "@/stores/use-business-config-store": { useBusinessConfigStore: { getState: () => ({ estimate: () => ({ configured: true, credits: 0 }), tools: [] }) } },
@@ -89,7 +89,7 @@ function harness(metadata: CanvasNodeData["metadata"], options: { resolve?: () =
             }; },
         },
     });
-    return { node, nodesRef, actions, reads, processing, uploads, references, errors, adaptations, dimensions, deactivate: () => { active = false; } };
+    return { node, nodesRef, states, actions, reads, processing, uploads, references, errors, adaptations, dimensions, deactivate: () => { active = false; } };
 }
 
 const localActions = [
@@ -206,4 +206,22 @@ test("manual save rejects a changed cloud original even when content and local s
     app.nodesRef.current = [{ ...app.node, metadata: { ...app.node.metadata, serverAssetId: "replacement" } }];
     await expect(app.actions.saveManualImageEdit(image)).rejects.toThrow("原图片已发生变化");
     expect(app.nodesRef.current).toHaveLength(1);
+});
+
+test("manual image persistence failure rolls back its child and a retry selects exactly one connected version", async () => {
+    let attempts=0;
+    const app=harness({serverAssetId:"original-asset"}, {flush:async()=>{
+        if(++attempts===1)throw Error("测试保存失败");
+    }});
+    await expect(app.actions.saveManualImageEdit(image)).rejects.toThrow("测试保存失败");
+    expect(app.nodesRef.current).toEqual([app.node]);
+    expect(app.states.connections).toEqual([]);
+    await app.actions.saveManualImageEdit(image);
+    await app.actions.saveManualImageEdit(image);
+    const [original, child]=app.nodesRef.current;
+    expect(app.nodesRef.current).toHaveLength(2);
+    expect(original).toEqual(app.node);
+    expect(child.position.x).toBeGreaterThan(original.position.x);
+    expect(app.states.connections).toEqual([expect.objectContaining({fromNodeId:original.id,toNodeId:child.id})]);
+    expect(app.states.selectedNodeIds).toEqual(new Set([child.id]));
 });

@@ -10,7 +10,7 @@ async function openEraser(page: Page, nodeId: string) {
     await page.getByRole("button", { name: "更多图片工具", exact: true }).click();
     await page.getByRole("menuitem", { name: "橡皮擦", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "编辑图片", exact: true });
-    await expect(dialog.getByRole("button", { name: "橡皮擦", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(dialog.getByRole("button", { name: "擦除像素", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(dialog.getByLabel("图片编辑画布")).toBeVisible();
     await expect(dialog).not.toHaveClass(/ant-zoom-(?:enter|appear)/);
     await expect(dialog).toHaveCSS("transform", "none");
@@ -48,7 +48,7 @@ test("canvas eraser previews transparent pixels, supports undo/redo/cancel, and 
     expect(await alpha(preview, 5, 5)).toBe(255);
     await dialog.getByRole("button", { name: "撤销图片编辑", exact: true }).click();
     expect(await alpha(preview, 160, 120)).toBe(255);
-    await expect(dialog.getByRole("button", { name: "确定并保存", exact: true })).toBeDisabled();
+    await expect(dialog.getByRole("button", { name: "保存为新版本", exact: true })).toBeDisabled();
     await dialog.getByRole("button", { name: "重做图片编辑", exact: true }).click();
     expect(await alpha(preview, 160, 120)).toBe(0);
     await dialog.getByRole("button", { name: /^取\s*消$/ }).click();
@@ -57,14 +57,30 @@ test("canvas eraser previews transparent pixels, supports undo/redo/cancel, and 
     expect(api.document(id)!.nodes).toEqual([original]);
     expect(api.assetBytes).toEqual(originalAssets);
 
-    const reopened = await openEraser(page, original.id);
+    await page.locator(`[data-node-id="${original.id}"]`).click({position:{x:35,y:15}});
+    await page.getByTestId("canvas-image-quick-actions").getByRole("button", {name:"图片编辑",exact:true}).click();
+    const reopened = page.getByRole("dialog", {name:"编辑图片",exact:true});
+    await reopened.getByRole("button",{name:"擦除像素",exact:true}).click();
+    await expect(reopened).not.toHaveClass(/ant-zoom-(?:enter|appear)/);
     const nextOverlay = reopened.getByLabel("图片编辑画布"), nextPreview = reopened.getByLabel("编辑图片预览");
     expect(await alpha(nextPreview, 160, 120)).toBe(255);
     const nextBox = (await nextOverlay.boundingBox())!;
     await page.mouse.click(nextBox.x + nextBox.width / 2, nextBox.y + nextBox.height / 2);
     await expect.poll(() => alpha(nextPreview, 160, 120)).toBe(0);
     await reopened.screenshot({ path: testInfo.outputPath("canvas-eraser-transparent.png") });
-    await reopened.getByRole("button", { name: "确定并保存", exact: true }).click();
+    await page.evaluate(() => {
+        const encode = HTMLCanvasElement.prototype.toBlob;
+        HTMLCanvasElement.prototype.toBlob = function(callback) {
+            HTMLCanvasElement.prototype.toBlob = encode;
+            callback(null);
+        };
+    });
+    const save = reopened.getByRole("button", { name: "保存为新版本", exact: true });
+    await save.click();
+    await expect(page.getByText("图片编码失败，请重试", {exact:true})).toBeVisible();
+    expect(api.document(id)!.nodes).toEqual([original]);
+    expect(await alpha(nextPreview, 160, 120)).toBe(0);
+    await save.click();
     await expect(reopened).toBeHidden();
     await expect.poll(() => api.document(id)?.nodes.length).toBe(2);
     const saved = api.document(id)!;

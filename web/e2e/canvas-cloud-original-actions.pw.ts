@@ -110,7 +110,7 @@ for (const source of sources) {
         const preview = editor.getByLabel("编辑图片预览", { exact: true });
         await expect(preview).toBeVisible();
         await expect.poll(() => canvasPixel(preview)).toEqual(expectedPixels);
-        await expect(editor.getByRole("button", { name: "确定并保存", exact: true })).toBeDisabled();
+        await expect(editor.getByRole("button", { name: "保存为新版本", exact: true })).toBeDisabled();
         await editor.screenshot({ path: info.outputPath(`${source.nodeId}-editor-original.png`), animations: "disabled" });
         await editor.getByRole("button", { name: /^取\s*消$/ }).click();
         await expect(editor).toBeHidden();

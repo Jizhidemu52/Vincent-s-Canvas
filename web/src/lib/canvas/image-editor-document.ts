@@ -176,40 +176,61 @@ export function paintEditorMark(context: CanvasRenderingContext2D, mark: ImageEd
     context.restore();
 }
 
-/** Replay only on committed edits/undo. Pointer previews never repaint the source image. */
-export function renderEditorDocument(canvas: HTMLCanvasElement, image: HTMLImageElement, operations: readonly ImageEditorOperation[]) {
-    canvas.width = image.naturalWidth;
-    canvas.height = image.naturalHeight;
+export function renderEditorDocument(canvas: HTMLCanvasElement, image: HTMLImageElement, operations: readonly ImageEditorOperation[], rasterScale = 1) {
+    const pixels = (length: number) => Math.max(1, Math.round(length * rasterScale));
+    let size: EditorSize = {width:image.naturalWidth, height:image.naturalHeight};
+    canvas.width = pixels(size.width);
+    canvas.height = pixels(size.height);
     const context = context2d(canvas);
-    context.drawImage(image, 0, 0);
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
     for (const op of positionedOperations(operations)) {
         if (op.kind === "move-rectangle") continue;
+        const sx = canvas.width / size.width, sy = canvas.height / size.height;
         if (op.kind === "crop" || op.kind === "rotate" || op.kind === "resize") {
-            const geometry = op.kind === "resize" ? editorResizeGeometry(canvas, op, op.mode) : null;
+            const next = op.kind === "crop" ? op.rect : op.kind === "resize" ? op : {width:size.height,height:size.width};
             const copy = document.createElement("canvas");
-            copy.width = op.kind === "crop" ? op.rect.width : op.kind === "resize" ? op.width : canvas.height;
-            copy.height = op.kind === "crop" ? op.rect.height : op.kind === "resize" ? op.height : canvas.width;
+            copy.width = pixels(next.width);
+            copy.height = pixels(next.height);
             const target = context2d(copy);
-            if (op.kind === "crop") target.drawImage(canvas, op.rect.x, op.rect.y, op.rect.width, op.rect.height, 0, 0, copy.width, copy.height);
-            else if (geometry) {
+            target.scale(copy.width / next.width, copy.height / next.height);
+            if (op.kind === "crop") {
+                target.drawImage(canvas, op.rect.x*sx, op.rect.y*sy, op.rect.width*sx, op.rect.height*sy, 0, 0, next.width, next.height);
+            } else if (op.kind === "resize") {
+                const geometry = editorResizeGeometry(size, op, op.mode);
                 target.imageSmoothingQuality = "high";
                 target.drawImage(canvas, geometry.x, geometry.y, geometry.width, geometry.height);
+            } else {
+                target.translate(next.width, 0);
+                target.rotate(Math.PI / 2);
+                target.drawImage(canvas, 0, 0, size.width, size.height);
             }
-            else { target.translate(copy.width, 0); target.rotate(Math.PI / 2); target.drawImage(canvas, 0, 0); }
             canvas.width = copy.width; canvas.height = copy.height;
             context.drawImage(copy, 0, 0);
-            copy.width = 0; copy.height = 0;
-        } else if (op.kind === "mosaic") {
-            const small = document.createElement("canvas");
-            small.width = Math.max(1, Math.ceil(op.rect.width / op.blockSize));
-            small.height = Math.max(1, Math.ceil(op.rect.height / op.blockSize));
-            context2d(small).drawImage(canvas, op.rect.x, op.rect.y, op.rect.width, op.rect.height, 0, 0, small.width, small.height);
-            context.save(); context.imageSmoothingEnabled = false;
-            context.clearRect(op.rect.x, op.rect.y, op.rect.width, op.rect.height);
-            context.drawImage(small, op.rect.x, op.rect.y, op.rect.width, op.rect.height);
-            context.restore(); small.width = 0; small.height = 0;
-        } else paintEditorMark(context, op);
+            copy.width = copy.height = 0;
+            size = next;
+        } else {
+            context.save();
+            context.scale(sx,sy);
+            if (op.kind === "mosaic") paintEditorMosaic(context, canvas, op, size);
+            else paintEditorMark(context,op);
+            context.restore();
+        }
     }
+}
+
+export function paintEditorMosaic(context:CanvasRenderingContext2D, source:HTMLCanvasElement, op:Extract<ImageEditorOperation,{kind:"mosaic"}>, size:EditorSize) {
+    const {rect,blockSize} = op;
+    const small = document.createElement("canvas");
+    const sx=source.width / size.width, sy=source.height / size.height;
+    small.width = Math.max(1,Math.min(Math.ceil(rect.width*sx),Math.ceil(rect.width/blockSize)));
+    small.height = Math.max(1,Math.min(Math.ceil(rect.height*sy),Math.ceil(rect.height/blockSize)));
+    context2d(small).drawImage(source,rect.x*sx,rect.y*sy,rect.width*sx,rect.height*sy,0,0,small.width,small.height);
+    context.save();
+    context.imageSmoothingEnabled = false;
+    context.clearRect(rect.x,rect.y,rect.width,rect.height);
+    context.drawImage(small,rect.x,rect.y,rect.width,rect.height);
+    context.restore();
+    small.width = small.height = 0;
 }
 
 export function editorPngBlob(canvas: HTMLCanvasElement) {

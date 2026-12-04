@@ -19,9 +19,10 @@ import type { CanvasNodeData } from "@/types/canvas";
 import type { QuickImageAction } from "@/lib/quick-image-tools";
 import type { TryoutBoardOptions } from "../../../../../shared/tryout";
 
-export function CanvasDesignToolbox({node,count,selectedCount,onRun,onBoard,onClose,writable,beforeEdit,onColor,nodesRef,outfitRef}: {
+export function CanvasDesignToolbox({node,count,selectedCount,onEdit,onRun,onBoard,onClose,writable,beforeEdit,onColor,nodesRef,outfitRef}: {
     nodesRef:RefObject<CanvasNodeData[]>;outfitRef:RefObject<ReturnType<typeof outfitDrop>>;
     node?:CanvasNodeData;count:number;selectedCount:number;
+    onEdit?:(node:CanvasNodeData)=>void;
     onRun:(node:CanvasNodeData,action:QuickImageAction)=>Promise<void>;
     onBoard:(options?:Partial<TryoutBoardOptions>)=>Promise<void>;
     onClose:()=>void;
@@ -81,7 +82,7 @@ export function CanvasDesignToolbox({node,count,selectedCount,onRun,onBoard,onCl
             <TryoutAdjustments node={node} writable={writable} beforeEdit={beforeEdit}/>
             <div className="tb-extra"><button type="button" onClick={()=>setTab("discussion")}>{t("设计讨论")}</button><button type="button" aria-label={t("收起试款台")} onClick={onClose}>{t("收起试款台")}</button></div>
             {count>8?<p className="mb-2" style={{color:theme.node.muted}}>{t("已取前 8 张，其余可再生成一页")}</p>:null}
-            {node?<div className="mt-2 border-t pt-3" style={{borderColor:theme.toolbar.border}}><CanvasImageQuickActions embedded key={node.id} node={node} onRun={onRun}/></div>:null}
+            {node?<div className="mt-2 border-t pt-3" style={{borderColor:theme.toolbar.border}}><CanvasImageQuickActions embedded key={node.id} node={node} onEdit={onEdit} onRun={onRun}/></div>:null}
         </div>:null}
     </aside>;
 }

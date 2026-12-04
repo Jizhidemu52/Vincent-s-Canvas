@@ -8,9 +8,9 @@ export function createCanvasImageEditVersion(nodes: CanvasNodeData[], original: 
     const current = nodes.find(node => node.id === original.id);
     if (!current || current.type !== CanvasNodeType.Image) throw new Error("原图片节点已被移除，无法保存编辑");
     if (current.metadata?.storageKey !== original.metadata?.storageKey || current.metadata?.content !== original.metadata?.content || current.metadata?.serverAssetId !== original.metadata?.serverAssetId) throw new Error("原图片已发生变化，请重新打开编辑");
-    return { id, type: CanvasNodeType.Image, title: `${current.title || "图片"}_编辑`, position, ...fitNodeSize(image.width, image.height), metadata: {
+    return { id, type: CanvasNodeType.Image, title: `${(current.title || "图片").replace(/(?:_编辑)+$/, "")}_编辑`, position, ...fitNodeSize(image.width, image.height), metadata: {
         content: image.url, storageKey: image.storageKey, naturalWidth: image.width, naturalHeight: image.height, mimeType: image.mimeType, bytes: image.bytes,
-        status: "success", prompt: current.metadata?.prompt, imageName: `${canvasImageBaseName(current)}_编辑`, imageVersion: canvasImageVersion(current) + 1,
+        status: "success", prompt: current.metadata?.prompt, imageName: `${canvasImageBaseName(current).replace(/(?:_编辑)+$/, "")}_编辑`, imageVersion: canvasImageVersion(current) + 1,
         originalFileName: originalCanvasImageFileName(current), compareSources: [canvasCompareSource({ ...current.metadata, title: current.title })],
     } };
 }

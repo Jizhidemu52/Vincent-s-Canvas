@@ -1,6 +1,6 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 
-const html = `<!doctype html><html><head><script type="module">import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook(window);window.$RefreshReg$=()=>{};window.$RefreshSig$=()=>type=>type;window.__vite_plugin_react_preamble_installed__=true;</script></head><body><div id="root"></div><script type="module" src="/e2e/canvas-generation-v517.fixture.tsx"></script></body></html>`;
+const html = `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><script type="module">import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook(window);window.$RefreshReg$=()=>{};window.$RefreshSig$=()=>type=>type;window.__vite_plugin_react_preamble_installed__=true;</script></head><body><div id="root"></div><script type="module" src="/e2e/canvas-generation-v517.fixture.tsx"></script></body></html>`;
 
 test.beforeEach(async ({ context }) => {
     await context.route("**/*", route => {
@@ -192,6 +192,7 @@ test("manual editor renders screen-sized strokes and caches the image while drag
     const bounds = (await overlay.boundingBox())!;
     await page.mouse.move(bounds.x + 60, bounds.y + 80); await page.mouse.down(); await page.mouse.move(bounds.x + 160, bounds.y + 180, { steps: 4 }); await page.mouse.up();
     await expect(page.getByLabel("选中的矩形标注")).toBeVisible();
+    await page.getByRole("button",{name:"选择",exact:true}).click();
     await page.evaluate(() => { const canvas = document.querySelector('[aria-label="编辑图片预览"]') as HTMLCanvasElement; const original = canvas.getContext("2d")!.drawImage; (window as any).previewDraws = 0; canvas.getContext("2d")!.drawImage = function(...args: any[]) { (window as any).previewDraws++; return original.apply(this, args as any); }; });
     await page.mouse.move(bounds.x + 100, bounds.y + 120); await page.mouse.down();
     const downCount = await page.evaluate(() => (window as any).previewDraws);
@@ -301,4 +302,122 @@ test("mask UI paints, undoes/redoes, zooms locally, uses shortcuts and confirms 
     await expect(page.getByText("放弃本次蒙版编辑？", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "继续编辑", exact: true }).click();
     await expect(paint).toBeVisible();
+});
+
+async function drag(page: Page, x: number, y: number, dx: number, dy: number) {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y + dy, { steps: 5 });
+    await page.mouse.up();
+}
+
+test("cursor zoom, space pan, editable crop and annotation styles", async ({ page }, info) => {
+    await page.goto("/__generation?tool=editor");
+    const stage = page.getByLabel("图片编辑画布");
+    await expect(stage).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCSS("transform", "none");
+    const bounds = () => stage.boundingBox().then(box => box!);
+    await expect(page.getByRole("dialog")).not.toHaveClass(/ant-zoom-(?:enter|appear)/);
+    await expect.poll(async () => (await bounds()).width).toBe(333);
+    const original = await bounds();
+    const x = original.x + original.width * .3, y = original.y + original.height * .4;
+    await page.mouse.move(x, y);
+    await page.mouse.wheel(0,-100);
+    await expect.poll(async () => (await bounds()).width).toBeGreaterThan(original.width * 1.1);
+    const zoomed = await bounds();
+    expect(Math.abs(zoomed.x + .3 * zoomed.width - x), JSON.stringify({original,zoomed,x,y})).toBeLessThan(2);
+    expect(Math.abs(zoomed.y + .4 * zoomed.height - y)).toBeLessThan(2);
+    await page.keyboard.down("Space");
+    await drag(page, x, y, 42, 30);
+    await page.keyboard.up("Space");
+    expect(Math.abs((await bounds()).x - zoomed.x - 42)).toBeLessThan(2);
+    await page.getByRole("button",{name:"适应画面"}).click();
+    await drag(page, original.x+2, original.y+2, 35, 40);
+    const crop = page.getByLabel("裁剪框");
+    const afterCorner = (await crop.boundingBox())!;
+    await drag(page, original.x+original.width-2,original.y+original.height-2,-35,-30);
+    const beforeMove = (await crop.boundingBox())!;
+    expect(beforeMove.width).toBeLessThan(afterCorner.width);
+    await drag(page, x,y,12,10);
+    expect(Math.abs((await crop.boundingBox())!.x-beforeMove.x-12)).toBeLessThan(2);
+    await page.getByRole("button",{name:"应用裁剪"}).click();
+    await page.getByRole("button",{name:"矩形",exact:true}).click();
+    await drag(page,x,y,70,65);
+    await page.getByRole("button",{name:"选择",exact:true}).click();
+    await page.mouse.click(x+32,y+31);
+    await expect(page.getByLabel("选中的矩形标注")).toBeVisible();
+    await page.getByRole("button",{name:"蓝色",exact:true}).click();
+    await page.getByRole("button",{name:"粗",exact:true}).click();
+    await expect(page.getByLabel("绘制颜色")).toHaveValue("#236bd6");
+    await page.screenshot({path:info.outputPath("desktop-editor.png")});
+    await page.getByRole("button",{name:"清空全部标注"}).click();
+    await expect(page.getByLabel("选中的矩形标注")).toHaveCount(0);
+    await page.getByRole("button",{name:"撤销图片编辑"}).click();
+    await page.mouse.click(x+32,y+31);
+    await expect(page.getByLabel("选中的矩形标注")).toBeVisible();
+});
+
+test.describe("mobile touch editor", () => {
+    test.use({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
+    test("secondary tools stay visible and pinch zoom does not draw", async ({page, context}, info) => {
+        await page.goto("/__generation?tool=editor");
+        const stage = page.getByLabel("图片编辑画布");
+        await expect(stage).toBeVisible();
+        await expect(page.getByRole("dialog")).toHaveCSS("transform","none");
+        const more = page.locator(".editor-more");
+        await more.tap();
+        await page.getByRole("button",{name:"箭头",exact:true}).tap();
+        await expect(more).toContainText("箭头");
+        await expect(more).toHaveAttribute("aria-pressed","true");
+        const b=(await stage.boundingBox())!, x=b.x+b.width/2,y=b.y+b.height/2;
+        const session=await context.newCDPSession(page);
+        const contacts=(d:number)=>[{x:x-d,y,id:1},{x:x+d,y,id:2}];
+        await session.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[contacts(22)[0]]});
+        await session.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:contacts(22)});
+        await session.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:contacts(44)});
+        await session.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+        await expect.poll(async ()=>(await stage.boundingBox())!.width).toBeGreaterThan(b.width*1.7);
+        await expect(page.getByRole("button",{name:"保存为新版本"})).toBeDisabled();
+        await page.getByRole("button",{name:"适应画面"}).tap();
+        await more.tap();
+        await page.getByRole("button",{name:"文字",exact:true}).tap();
+        await expect(more).toContainText("文字");
+        await page.getByRole("button",{name:"大",exact:true}).tap();
+        await stage.tap({position:{x:45,y:55}});
+        await page.getByLabel("标注文字").fill("袖口 A");
+        await page.getByRole("button",{name:"完成文字"}).tap();
+        await expect(page.getByRole("button",{name:"保存为新版本"})).toBeEnabled();
+        expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+        await page.screenshot({path:info.outputPath("mobile-editor.png")});
+    });
+});
+
+test("large-image preview and full export preserve proportional strokes, mosaic density and transparency", async ({page})=>{
+    await page.goto("/__generation?tool=editor");
+    const result=await page.evaluate(async()=>{
+        const {renderEditorDocument,editorImageBlob}=await import("/src/lib/canvas/image-editor-document.ts");
+        const source=document.createElement("canvas");source.width=4000;source.height=600;
+        const ctx=source.getContext("2d")!;
+        ctx.fillStyle="white";ctx.fillRect(0,0,4000,600);
+        for(let x=2000;x<2200;x+=4){ctx.fillStyle="black";ctx.fillRect(x,100,2,120)}
+        const image=new Image();image.src=source.toDataURL();await image.decode();
+        const ops=[
+            {kind:"rectangle",start:{x:100,y:200},end:{x:1700,y:480},color:"red",width:24},
+            {kind:"mosaic",rect:{x:2000,y:100,width:200,height:120},blockSize:24},
+            {kind:"erase",points:[{x:3700,y:200}],width:36,color:"transparent"}
+        ];
+        const inspect=(scale:number)=>{
+            const c=document.createElement("canvas");renderEditorDocument(c,image,ops,scale);
+            const context=c.getContext("2d")!, data=context.getImageData(Math.round(800*scale),0,1,c.height).data;
+            const run=Array.from({length:Math.round(350*scale)},(_,i)=>data[4*i]>200&&data[4*i+1]<20).filter(Boolean).length;
+            const mosaicPixel=(x:number)=>context.getImageData(Math.round(x*scale),Math.round(143*scale),1,1).data[0]; return {c,run,uniform:mosaicPixel(2005)===mosaicPixel(2013),alpha:context.getImageData(Math.round(3700*scale),Math.round(200*scale),1,1).data[3]};
+        };
+        const full=inspect(1),preview=inspect(3072/4000);
+        const blob=await editorImageBlob(full.c,"image/png");
+        const bitmap=await createImageBitmap(blob);
+        return {full:full.run,preview:preview.run,previewWidth:preview.c.width,mosaic:[full.uniform,preview.uniform],alphas:[full.alpha,preview.alpha],exported:[bitmap.width,bitmap.height],mime:blob.type};
+    });
+    expect(result).toMatchObject({full:24,previewWidth:3072,mosaic:[true,true],alphas:[0,0],exported:[4000,600],mime:"image/png"});
+    expect(result.preview).toBeGreaterThanOrEqual(17);
+    expect(result.preview).toBeLessThanOrEqual(19);
 });

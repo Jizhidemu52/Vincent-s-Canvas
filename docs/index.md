@@ -1,4 +1,5 @@
 # 无线画布文档导航
+- [自由画布图片编辑器（临时设计稿）](canvas-image-editor-design.md)。
 
 ## 使用与部署
 

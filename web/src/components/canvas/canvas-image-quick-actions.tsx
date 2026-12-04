@@ -1,4 +1,4 @@
-import { Scissors, ScanLine, PenTool, LoaderCircle } from "lucide-react";
+import { Scissors, ScanLine, PenTool, PencilRuler, LoaderCircle } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { useState, type CSSProperties } from "react";
 import { uiText, useUiText } from "@/lib/i18n";
@@ -16,7 +16,7 @@ const canvasImageTools = [
     { action: "vectorize", Icon: PenTool },
 ] as const;
 
-export function CanvasImageQuickActions({ node, onRun, embedded = false }: { node: CanvasNodeData; embedded?:boolean; onRun: (node: CanvasNodeData, action: QuickImageAction) => Promise<void> }) {
+export function CanvasImageQuickActions({ node, onEdit, onRun, embedded = false }: { node: CanvasNodeData; embedded?:boolean; onEdit?: (node: CanvasNodeData) => void; onRun: (node: CanvasNodeData, action: QuickImageAction) => Promise<void> }) {
     useUiText();
     const theme = canvasThemes[useThemeStore(state => state.theme)];
     const enabled = useToolEnabled("canvas-edit");
@@ -37,6 +37,7 @@ export function CanvasImageQuickActions({ node, onRun, embedded = false }: { nod
                     {running ? <LoaderCircle className="size-4 shrink-0 animate-spin" /> : <Icon className="size-4 shrink-0" />}<span>{uiText(quickImageTitle(action))}</span>
                 </button>;
             })}
+            {onEdit && <button type="button" disabled={awaitingSource || !hasCanvasImageSource(node.metadata)} onClick={() => onEdit(node)} className="flex min-h-11 w-full items-center gap-3 rounded-md px-2 text-left text-sm enabled:hover:bg-[var(--quick-image-hover)] disabled:opacity-50" style={{ "--quick-image-hover": theme.toolbar.itemHover } as CSSProperties}><PencilRuler className="size-4" />{uiText("图片编辑")}</button>}
         </div>
         {!enabled || awaitingSource ? <p className="mb-0 mt-3 text-xs leading-5" style={{ color: theme.node.muted }}>{uiText(!enabled ? "当前图片编辑功能已停用" : "此图正在生成，可选择其他原图继续处理。")}</p> : null}
         </div>

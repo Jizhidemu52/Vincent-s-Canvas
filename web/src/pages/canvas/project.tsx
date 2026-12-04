@@ -2887,6 +2887,7 @@ function WirelessCanvasPage({ sessionFlushRef, sessionRecoveryRef, writable }: {
     const moveQuickGenerateReference = useCallback((id: string, targetId: string) => {
         setQuickGenerateReferences((current) => moveImageReference(current, current.findIndex((reference) => reference.id === id), current.findIndex((reference) => reference.id === targetId)));
     }, []);
+    const openManualEditor = (node: CanvasNodeData, initialTool: "select" | "erase" = "select") => { if (node.metadata?.status === "loading") { message.info(t("请等待这张图片生成完成后再编辑")); return; } setDialogNodeId(null); canvasDialogs.setManualEditInitialTool(initialTool); setManualEditNode(node); };
     const editNodeFromToolbar = useCallback((node: CanvasNodeData) => {
         if (node.type === CanvasNodeType.Image && hasCanvasImageSource(node.metadata)) {
             lastEditorSelectionRef.current = `${projectId}:${editorOwner}:${node.id}`;
@@ -3073,7 +3074,7 @@ function WirelessCanvasPage({ sessionFlushRef, sessionRecoveryRef, writable }: {
             onToggleDialog={editNodeFromToolbar} onGenerateImage={generateImageFromTextNode}
             onUpload={node => handleUploadRequest(node.id)} onDownload={downloadNodeImage} onDownloadOptions={node=>downloadNodeImage(node,"original",true)}
             onSaveAsset={node => void saveNodeAsset(node)} onMaskEdit={node => setMaskEditNodeId(node.id)}
-            onManualEdit={(node, initialTool = "select") => { if (node.metadata?.status === "loading") { message.info(t("请等待这张图片生成完成后再编辑")); return; } setDialogNodeId(null); canvasDialogs.setManualEditInitialTool(initialTool); setManualEditNode(node); }}
+            onManualEdit={openManualEditor}
             onCrop={node => setCropNodeId(node.id)} onSplit={node => setSplitNodeId(node.id)} onUpscale={node => setUpscaleNodeId(node.id)}
             onSuperResolve={node => setSuperResolveNodeId(node.id)} onAngle={node => setAngleNodeId(node.id)} onViewImage={node => setPreviewNodeId(node.id)}
             onReversePrompt={createImageReversePromptNodes} onCompare={openImageCompare} onDesignTemplate={node => setTemplateSourceId(node.id)}
@@ -3235,7 +3236,7 @@ function WirelessCanvasPage({ sessionFlushRef, sessionRecoveryRef, writable }: {
                 <Suspense fallback={null}><CanvasConflictNotice projectId={projectId} /></Suspense>
                 {commandsOpen ? <Suspense fallback={null}><CanvasCommandPalette nodes={nodes} bindings={commandBindings} onLocate={locateNodes} onAsset={handleAssetInsert} onClose={() => setCommandsOpen(false)} /></Suspense> : null}
                 {performanceModeEnabled ? <Suspense fallback={null}><CanvasPerformancePanel metrics={performanceMetrics} /></Suspense> : null}
-                {!isNodeDragging && !nodeImageSettingsOpen ? <Suspense fallback={null}>{projectLoaded && tryoutPanel.open ? <CanvasDesignToolbox nodesRef={nodesRef} outfitRef={tryDropOutfit} node={singleSelectedNode?.type === CanvasNodeType.Image ? singleSelectedNode : undefined} count={selectedExportImageCount} selectedCount={selectedNodeIds.size} onRun={quickImageNode} onColor={tryoutColorNode} onBoard={makeSelectionBoard} onClose={tryoutPanel.toggle} writable={writable} beforeEdit={flushPendingHistory}/> : singleSelectedNode?.type===CanvasNodeType.Image ? <CanvasImageQuickActions key={singleSelectedNode.id} node={singleSelectedNode} onRun={quickImageNode}/> : null}</Suspense>:null}
+                {!isNodeDragging && !nodeImageSettingsOpen ? <Suspense fallback={null}>{projectLoaded && tryoutPanel.open ? <CanvasDesignToolbox nodesRef={nodesRef} outfitRef={tryDropOutfit} node={singleSelectedNode?.type === CanvasNodeType.Image ? singleSelectedNode : undefined} count={selectedExportImageCount} selectedCount={selectedNodeIds.size} onEdit={localToolsEnabled && writable.current ? openManualEditor : undefined} onRun={quickImageNode} onColor={tryoutColorNode} onBoard={makeSelectionBoard} onClose={tryoutPanel.toggle} writable={writable} beforeEdit={flushPendingHistory}/> : singleSelectedNode?.type===CanvasNodeType.Image ? <CanvasImageQuickActions key={singleSelectedNode.id} node={singleSelectedNode} onEdit={localToolsEnabled && writable.current ? openManualEditor : undefined} onRun={quickImageNode}/> : null}</Suspense>:null}
 
                 {!isNodeDragging && !nodeImageSettingsOpen && !(quickGenerateOpen && !isCanvasDesktopLayout && !assistantOpen) ? (
                     <CanvasHoverToolbarHost selectedNode={singleSelectedNode} multipleSelected={hasMultipleSelectedNodes}>{toolbarNode => renderNodeTools(toolbarNode)}</CanvasHoverToolbarHost>

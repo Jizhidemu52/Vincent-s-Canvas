@@ -1,0 +1,212 @@
+.v2-editor {
+    display: flex;
+    flex-direction: column;
+    height: min(78dvh, 800px);
+    min-height: 0;
+    gap: 10px;
+}
+.v2-editor header,
+.v2-editor footer,
+.v2-editor footer > div,
+.editor-options {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.v2-editor header > span,
+.v2-editor footer > span {
+    flex: 1;
+    color: var(--ed-muted);
+    font-size: 12px;
+}
+.v2-editor svg {
+    width: 17px;
+    height: 17px;
+}
+.editor-work {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 92px minmax(0, 1fr) 165px;
+    gap: 12px;
+}
+.editor-work nav,
+.editor-work aside {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 5px;
+    overflow: auto;
+}
+.editor-work nav button,
+.editor-options button {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 9px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: inherit;
+    padding: 9px;
+    cursor: pointer;
+}
+.editor-work nav button:hover,
+.editor-options button:hover {
+    background: var(--ed-paper);
+}
+.editor-work nav button[aria-pressed="true"],
+.editor-options button[aria-pressed="true"] {
+    background: var(--ed-active);
+    box-shadow: inset 0 0 0 1px var(--ed-accent);
+}
+.editor-work nav .editor-more {
+    display: none;
+}
+.editor-work aside {
+    border-inline-start: 1px solid var(--ed-border);
+    padding-inline-start: 12px;
+    gap: 10px;
+}
+.editor-work aside h3,
+.editor-work aside p {
+    margin: 0;
+}
+.editor-work aside p {
+    font-size: 12px;
+    color: var(--ed-muted);
+}
+.editor-options button {
+    justify-content: center;
+    flex: 1;
+}
+.editor-stage {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    touch-action: none;
+    isolation: isolate;
+    background: var(--ed-paper);
+    border: 1px solid var(--ed-border);
+    border-radius: 8px;
+}
+.editor-sheet {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    overflow: hidden;
+    background: repeating-conic-gradient(var(--ed-border) 0 25%, var(--ed-panel) 0 50%) 0/16px 16px;
+}
+.editor-sheet canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+    outline: 0;
+}
+.editor-bounds {
+    position: absolute;
+    border: 1px solid var(--ed-accent);
+    pointer-events: none;
+}
+.editor-bounds i,
+.editor-object-handle {
+    pointer-events: none;
+    position: absolute;
+    background: var(--ed-panel);
+    border: 1px solid var(--ed-accent);
+    width: 9px;
+    height: 9px;
+    transform: translate(-50%, -50%);
+}
+.editor-text {
+    position: absolute;
+    display: grid;
+    width: min(160px, 100%);
+    background: var(--ed-panel);
+}
+.editor-text textarea {
+    background: var(--ed-panel);
+    color: inherit;
+    min-width: 0;
+    border: 1px solid var(--ed-accent);
+    font: inherit;
+}
+@media (max-width: 680px) {
+    .v2-editor {
+        height: min(82dvh, 850px);
+        gap: 6px;
+    }
+    .editor-work {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        position: relative;
+    }
+    .editor-stage {
+        flex: 1;
+        order: 0;
+    }
+    .editor-work aside {
+        order: 1;
+        display: flex;
+        flex-direction: row;
+        flex-wrap: wrap;
+        align-items: center;
+        overflow: auto;
+        max-height: 24dvh;
+        border: 0;
+        padding: 3px;
+        gap: 6px;
+    }
+    .editor-work aside h3,
+    .editor-work aside p {
+        display: none;
+    }
+    .editor-work aside label:has(.ant-slider) {
+        min-width: 110px;
+    }
+    .editor-work nav {
+        order: 2;
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 2px;
+        border-top: 1px solid var(--ed-border);
+        padding-top: 4px;
+        max-height: 30dvh;
+    }
+    .editor-work nav button {
+        flex-direction: column;
+        gap: 2px;
+        padding: 3px 0;
+        min-height: 44px;
+        font-size: 12px;
+        justify-content: center;
+    }
+    .editor-work nav .editor-more {
+        display: flex;
+    }
+    .editor-work nav[data-menu="false"] button[data-secondary="true"] {
+        display: none;
+    }
+    .v2-editor footer {
+        justify-content: center;
+    }
+    .v2-editor footer > span {
+        display: none;
+    }
+}
+.editor-swatches {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin: 0 4px;
+}
+.editor-swatches button {
+    width: 21px;
+    height: 21px;
+    border-radius: 50%;
+    border: 1px solid var(--ed-border);
+    cursor: pointer;
+}
