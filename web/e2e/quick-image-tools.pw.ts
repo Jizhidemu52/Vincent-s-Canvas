@@ -243,7 +243,7 @@ test("selected canvas images show right-side actions, preserve the original and 
     const panel = page.getByTestId("canvas-image-quick-actions");
     await expect(panel).toBeVisible();
     await expect(panel.locator("input, textarea, select")).toHaveCount(0);
-    await expect(panel.getByRole("button")).toHaveCount(3);
+    for (const name of ["一键去背景", "高清放大", "图片编辑", "图片标注操作教学"]) await expect(panel.getByRole("button", { name, exact: true })).toBeVisible();
     await expect(panel.getByRole("button", { name: "图片转矢量图" })).toBeVisible();
     await expect(panel.getByText(/内置配方|Nano 2\.1|MAI|4K/)).toHaveCount(0);
     const bounds = (await panel.boundingBox())!; expect(bounds.x).toBeGreaterThan(1000);
