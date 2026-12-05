@@ -8,7 +8,7 @@ import { canvasExampleControlProof, canvasExamplePractices } from "../src/lib/ca
 
 const lessons = [
     ["view", "01", "导航与视图"], ["nodes", "02", "节点与素材"], ["config", "03", "配置节点与参考角色"],
-    ["connections", "04", "连线与串行工作流"], ["batch", "05", "批量处理围巾"], ["versions", "06", "原图、版本与任务记录"],
+    ["connections", "04", "连线与串行工作流"], ["batch", "05", "批量改图"], ["versions", "06", "原图、版本与任务记录"],
     ["local", "07", "图片编辑与局部改色"], ["compare", "08", "对比、分组与排版"], ["assistant", "09", "助手与当前图"], ["delivery", "10", "交付与画布管理"],
 ] as const;
 const graphOnly = (document: any) => JSON.stringify({ nodes: document.nodes, connections: document.connections, groups: document.groups, history: document.history, chatSessions: document.chatSessions });
@@ -71,7 +71,7 @@ test("独立教学画布可定位十类图文案例，旧项目与原图字节�
         }
         if (key === "config") await page.screenshot({ path: testInfo.outputPath("03-configuration-case.png") });
     }
-    await lessonArea(page, "05", "批量处理围巾", "到练习");
+    await lessonArea(page, "05", "批量改图", "到练习");
     const batch = page.locator('[data-node-id^="canvas-example-batch-practice-"]').filter({ has: page.getByRole("button", { name: "执行 3 个任务", exact: true }) });
     await expect(batch).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("05-batch-practice.png") });

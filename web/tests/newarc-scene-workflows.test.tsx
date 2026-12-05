@@ -82,8 +82,10 @@ test("English labels do not mutate Chinese scene values or reference-role contra
     expect(scenePromptInput("sketch-to-photo", form, { primary, secondary })).toEqual(input);
 });
 
-test.each(["virtual-try-on", "sketch-to-photo"])("%s tutorial is explicitly an input example, not a fabricated production result", sceneId => {
+test.each(["virtual-try-on", "sketch-to-photo"])("%s tutorial pairs its input with the generated result for that scene", sceneId => {
     const example = designExampleForScene(sceneId)!;
-    expect(example.media.every(media => !media.label.startsWith("结果"))).toBe(true);
-    expect(example.steps.some(step => step.detail.includes("仅为输入示意而非实测结果"))).toBe(true);
+    expect(example.media[0].label).toStartWith("输入");
+    expect(example.media.filter(media => media.label.startsWith("结果")).map(media => media.src)).toEqual([
+        `/design-examples/real/creative-${sceneId}.webp`,
+    ]);
 });
