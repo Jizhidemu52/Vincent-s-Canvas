@@ -10,31 +10,28 @@ async function expectDecodedImage(image: Locator) {
 test("all creative cards load real cover images and the two added cards remain complete at 390px", async ({ page, api }, info) => {
     await page.goto("/creative");
     await expect(page.getByRole("heading", { name: "创意设计", exact: true })).toBeVisible();
-    const covers = page.locator(".creative-card .creative-cover > img");
+    const covers = page.locator(".creative-card .creative-cover");
     await expect(covers).toHaveCount(8);
-    for (const cover of await covers.all()) await expectDecodedImage(cover);
-    for (const [id, label, src] of [
-        ["virtual-try-on", "输入示意 · 毛衫产品图", "/design-examples/knit-source.webp"],
-        ["sketch-to-photo", "输入示意 · 毛衫结构线稿", "/design-examples/knit-sketch.webp"],
-    ]) {
-        const card = page.locator(`.creative-card:has(a[href='/creative/${id}'])`);
-        await expect(card.locator(".creative-cover > img")).toHaveAttribute("src", src!);
-        await expect(card.locator(".creative-cover > img")).toHaveAttribute("alt", label!);
-        await expect(card.locator(".creative-cover-flow")).toHaveText(label!);
-        await card.screenshot({ path: info.outputPath(`${id}-desktop-card.png`) });
+    for (const cover of await covers.all()) {
+        await expect(cover.getByText("实际输出", { exact: true })).toBeVisible();
+        for (const image of await cover.locator("img").all()) await expectDecodedImage(image);
     }
-    await page.setViewportSize({ width: 390, height: 844 });
-    for (const id of ["virtual-try-on", "sketch-to-photo"]) {
-        const card = page.locator(`.creative-card:has(a[href='/creative/${id}'])`);
-        const image = card.locator(".creative-cover > img");
-        await expectDecodedImage(image);
-        const thumbnail = await image.boundingBox();
-        const cover = await card.locator(".creative-cover").boundingBox();
-        expect(thumbnail!.width).toBeGreaterThanOrEqual(80);
-        expect(thumbnail!.height).toBeLessThanOrEqual(cover!.height + 1);
-        expect(await image.evaluate(element => getComputedStyle(element).objectFit)).toBe("contain");
-        await expect(card.locator(".creative-cover-flow")).toBeHidden();
-        await card.screenshot({ path: info.outputPath(`${id}-mobile-card.png`) });
+    for (const width of [1440, 390]) {
+        await page.setViewportSize({ width, height: 844 });
+        for (const [id, source] of [["virtual-try-on", "knit-source"], ["sketch-to-photo", "knit-sketch"]]) {
+            const card = page.locator(`.creative-card:has(a[href='/creative/${id}'])`);
+            const images = card.locator(".creative-cover img");
+            await expect(images).toHaveCount(2);
+            await expect(images.first()).toHaveAttribute("src", `/design-examples/${source}.webp`);
+            await expect(images.last()).toHaveAttribute("src", `/design-examples/real/creative-${id}.webp`);
+            for (const image of await images.all()) {
+                await expectDecodedImage(image);
+                expect((await image.boundingBox())!.width).toBeGreaterThanOrEqual(80);
+                expect(await image.evaluate(element => getComputedStyle(element).objectFit)).toBe("contain");
+            }
+            await expect(card.locator("figcaption")).toHaveText(["原图", "实际输出"]);
+            await card.screenshot({ path: info.outputPath(`${id}-${width}-card.png`) });
+        }
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
     expect(api.submissions).toHaveLength(0);
@@ -45,7 +42,7 @@ for (const [sceneId, draftLabel, action] of [
     ["virtual-try-on", "成人模特与试穿要求", "生成试穿效果"],
     ["sketch-to-photo", "材质方向", "生成实拍效果"],
 ]) {
-    test(`${sceneId} offers two input-only operation examples without changing the draft or submitting`, async ({ page, context, api }, info) => {
+    test(`${sceneId} offers two real input-output examples without changing the draft or submitting`, async ({ page, context, api }, info) => {
         const writes: string[] = [];
         await context.grantPermissions(["clipboard-read", "clipboard-write"]);
         context.on("request", request => {
@@ -62,7 +59,7 @@ for (const [sceneId, draftLabel, action] of [
             await record.getByTestId("practice-example-toggle").click();
             const article = record.getByTestId("design-example-article");
             await expect(article).toContainText(action!);
-            await expect(article).toContainText("仅为输入示意而非实测结果");
+            await expect(article.getByRole("img", { name: "结果 · 本次生成" })).toHaveAttribute("src", `/design-examples/real/${await record.getAttribute("data-example-id")}.webp`);
             for (const image of await article.locator("img").all()) await expectDecodedImage(image);
             const exampleId = await record.getAttribute("data-example-id");
             const example = designExamplesForScene(sceneId!).find(item => item.id === exampleId);

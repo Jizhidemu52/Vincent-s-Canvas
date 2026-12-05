@@ -23,28 +23,30 @@ test("creative pin describes and reaches Home recent shortcuts in both languages
     expect(api.batchSubmissions).toEqual([]);
 });
 
-test("creative examples reserve their original ratio and fade only when loaded", async ({ page, api }, info) => {
+test("creative examples preserve preview dimensions and fade only when loaded", async ({ page, api }, info) => {
     await page.setViewportSize({ width: 1366, height: 768 });
     let release!: () => void;
     const held = new Promise<void>(resolve => { release = resolve; });
-    await page.route("**/design-examples/knit-source.webp", async route => { await held; await route.continue(); });
+    await page.route("**/design-examples/real/creative-virtual-try-on.webp", async route => { await held; await route.continue(); });
     try {
         await page.goto("/creative", { waitUntil: "domcontentloaded" });
-        const image = page.locator('.creative-cover > img[src="/design-examples/knit-source.webp"]');
+        const image = page.locator('.creative-cover img[src="/design-examples/real/creative-virtual-try-on.webp"]');
         await image.scrollIntoViewIfNeeded();
         await expect(image).toHaveAttribute("data-loaded", "false");
         const loading = await image.evaluate(element => ({ width: (element as HTMLImageElement).naturalWidth, background: getComputedStyle(element).backgroundColor,
-            fit: getComputedStyle(element).objectFit, ratio: getComputedStyle(element.parentElement!).aspectRatio }));
+            fit: getComputedStyle(element).objectFit, height: element.clientHeight, previewWidth: element.clientWidth }));
         expect(loading.width).toBe(0);
         expect(loading.background).not.toBe("rgba(0, 0, 0, 0)");
         expect(loading.fit).toBe("contain");
-        expect(loading.ratio).toBe("1.5 / 1");
+        expect(loading.height).toBeGreaterThan(0);
+        expect(loading.previewWidth).toBeGreaterThan(0);
         release();
         await expect(image).toHaveAttribute("data-loaded", "true");
         await expect.poll(() => image.evaluate(element => (element as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+        expect(await image.evaluate(el => [el.clientWidth, el.clientHeight])).toEqual([loading.previewWidth, loading.height]);
         const loaded = await image.evaluate(element => ({ name: getComputedStyle(element).animationName, duration: getComputedStyle(element).animationDuration,
             easing: getComputedStyle(element).animationTimingFunction, src: element.getAttribute("src") }));
-        expect(loaded).toEqual({ name: "wb-image-enter", duration: "0.16s", easing: ease, src: "/design-examples/knit-source.webp" });
+        expect(loaded).toEqual({ name: "wb-image-enter", duration: "0.16s", easing: ease, src: "/design-examples/real/creative-virtual-try-on.webp" });
         await page.screenshot({ path: info.outputPath("creative-loaded-1366.png") });
         await page.emulateMedia({ reducedMotion: "reduce" });
         expect(await image.evaluate(element => Number.parseFloat(getComputedStyle(element).animationDuration))).toBeLessThan(.001);

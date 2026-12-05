@@ -1,5 +1,18 @@
 /** Canvas presentation only: never used to rewrite saved titles, prompts or messages. */
 const enCanvas: Record<string, string> = {
+  "{label}操作教学": "{label} tutorial",
+  "模板改图": "Template editing",
+  "模板教学": "Template tutorial",
+  "模型教学": "Model tutorial",
+  "导出教学": "Export tutorial",
+  "串联教学": "Workflow tutorial",
+  "参考图教学": "Reference tutorial",
+  "涂抹教学": "Mask tutorial",
+  "试色视频": "Color trial video",
+  "换材质教学": "Material tutorial",
+  "上身与提案教学": "Try-on and presentation tutorial",
+  "画布视频教程": "Canvas video tutorials",
+  "教程": "Tutorials",
   "产品卡":"Product details",
   "修改产品标签":"Edit product tags",
   "保存标签":"Save tags",
