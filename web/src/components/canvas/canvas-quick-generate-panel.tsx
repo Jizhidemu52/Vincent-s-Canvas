@@ -1,3 +1,4 @@
+import { TutorialButton } from "@/components/tutorials/tutorial-button";
 import { CanvasEntryUsage } from "@/components/canvas/canvas-entry-usage";
 import { ImageQualityTierPicker } from "@/components/image-quality-tier-picker";
 import { Tooltip } from "antd";
@@ -121,7 +122,7 @@ export const CanvasQuickGeneratePanel = memo(function CanvasQuickGeneratePanel({
             <div className="cw-generator-body">
                 {sourceNode ? <CanvasGenerationRecordDetails key={sourceNode.id} node={sourceNode} draftPrompt={prompt} derivatives={derivatives} disabled={running || referenceBusy} onRestorePrompt={onRestorePrompt} onContinue={onContinue} onRegenerate={onRegenerate} onRestoreGeneration={onRestoreGeneration} onLocate={onLocateDerivative} /> : null}
                 {positioned ? <div className="mb-3 flex items-center justify-between gap-2 text-xs" style={{ color: theme.node.muted }}><span>{t("下一次生成放在右键位置")}</span><button type="button" className="shrink-0 hover:underline" onClick={onClearPosition}>{t("取消定位")}</button></div> : null}
-                <div className="cw-media-kind"><ImageIcon size={15} /><span>{!profile.requiresPrompt ? t("多图融合") : references.length ? t("编辑图像") : t("图像")}</span>{profile.documentationUrl ? <Tooltip title={t("{value1} 点击查看接口文档", { value1: profile.tip })}><a className="cw-model-info" href={profile.documentationUrl} target="_blank" rel="noreferrer" aria-label={t("查看当前模型接口文档")}><Info size={14} /></a></Tooltip> : <Tooltip title={profile.tip}><span className="cw-model-info"><Info size={14} /></span></Tooltip>}</div>
+                <div className="cw-media-kind"><ImageIcon size={15} /><span>{!profile.requiresPrompt ? t("多图融合") : references.length ? t("编辑图像") : t("图像")}</span>{profile.documentationUrl ? <Tooltip title={t("{value1} 点击查看接口文档", { value1: profile.tip })}><a className="cw-model-info" href={profile.documentationUrl} target="_blank" rel="noreferrer" aria-label={t("查看当前模型接口文档")}><Info size={14} /></a></Tooltip> : <Tooltip title={profile.tip}><span className="cw-model-info"><Info size={14} /></span></Tooltip>}<TutorialButton topic="canvas-create" label="创建模型选择" caption="模型教学" /></div>
                 <div className="cw-model-row">
                 <ModelPicker toolKey={toolKey} config={boundConfig} value={availableModel} capability="image" modelsSource="server" disabled={!open || running} fullWidth onChange={value => {
                     const next = adaptImageModelSettings({ size, quality, count: String(count), imageOptions }, imageModelProfile(value, models, role));

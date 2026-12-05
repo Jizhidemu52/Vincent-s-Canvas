@@ -1,3 +1,4 @@
+import { TutorialButton } from "@/components/tutorials/tutorial-button";
 import { CanvasEntryUsage } from "@/components/canvas/canvas-entry-usage";
 import { staticUiText } from "@/lib/static-ui-copy";
 import { useUiText } from "@/lib/i18n";
@@ -351,6 +352,7 @@ export function CanvasNodeMaskEditDialog({
                     </div>
 
                     <div className="space-y-2">
+                <TutorialButton topic="canvas-mask" label="涂抹局部" caption="涂抹教学" />
                         <p className="text-xs" style={{ color: theme.node.muted }}>{t("完成涂抹后，在改图输入框中描述修改要求。此步不会生成图片。")}</p>
                         {error || settingsError ? <div role="alert" className="text-xs font-medium text-destructive">{error || settingsError}</div> : null}
                     </div>

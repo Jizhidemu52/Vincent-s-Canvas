@@ -1,6 +1,6 @@
 /** Static practice records only. Never inserted into user history, totals, tasks, assets or drafts. */
-type DesignExampleMedia = { src: string; label: string; alt: string } & (
-    { kind?: "image" } | { kind: "video"; poster: string; downloadSrc?: string }
+type DesignExampleMedia = { src: string; label: string; alt: string; downloadSrc?: string } & (
+    { kind?: "image" } | { kind: "video"; poster: string }
 );
 
 export type DesignExample = {
@@ -15,36 +15,35 @@ export type DesignExample = {
 };
 
 const asset = (name: string, label: string) => ({ src: `/design-examples/${name}.webp`, label, alt: label });
-const pair = (name: string, before: string, after: string) => [asset(`${name}-source`, before), asset(name, after)];
 const example = (id: string, content: Omit<DesignExample, "id">): DesignExample => ({ id, ...content });
 
 export const designExamples: Record<string, DesignExample> = {
     image: example("image", {
         title: "图像生成 · 文字生成马甲图", category: "女装",
         purpose: "把文字要求变成款式图。", location: "左侧导航 → 图像生成",
-        media: [asset("womenswear-source", "结果示意 · 灰褐色三扣马甲")],
+        media: [asset("real/image", "结果 · 通勤马甲")],
         steps: [
             { title: "输入", detail: "一段明确的马甲款式要求。" },
             { title: "操作", detail: "填写“图像提示词”，选择模型，点击“开始生成”。" },
-            { title: "结果", detail: "得到马甲款式图。" },
+            { title: "结果", detail: "对照文字要求检查纽扣数量、口袋和衣长。" },
         ],
         prompt: "设计一件 Zara 风格的成女通勤马甲：灰褐色哑光西装料，清晰 V 领，无袖，轻收腰，中臀长度，前中三颗同色纽扣，左右各一个嵌线袋。正面完整白底商品图，不加品牌文字，不搭配其他服装。",
     }),
     "image-edit": example("image-edit", {
         title: "图片编辑 · 包身换成麂皮", category: "包包",
         purpose: "按要求修改已有图片。", location: "左侧导航 → 图片编辑",
-        media: pair("bag", "输入 · 皮革包原图", "结果示意 · 麂皮包身"),
+        media: [asset("bag-source", "输入 · 皮革包原图"), asset("real/image-edit", "结果 · 麂皮包身")],
         steps: [
             { title: "输入", detail: "包包原图和包身换麂皮的要求。" },
             { title: "操作", detail: "上传图片、填写要求，选择模型，点击“开始编辑”。" },
-            { title: "结果", detail: "得到麂皮包身的改款图。" },
+            { title: "结果", detail: "包身变为深巧克力色，提手的位置也有轻微变化。" },
         ],
         prompt: "仅将包身大面片改为深巧克力色细绒麂皮，保留原包型、尺寸比例和接缝位置。肩带继续使用原皮革，金属环扣、背景、角度与光影不变。不加口袋、文字或装饰。",
     }),
     "detail-enhance": example("detail-enhance", {
         title: "细节增强 · 看清毛衫针路", category: "毛衫",
         purpose: "增强图片中的材质与细节。", location: "左侧导航 → 细节增强",
-        media: [asset("knit-source", "输入 · 燕麦色圆领毛衫")],
+        media: [asset("knit-source", "输入 · 燕麦色圆领毛衫"), asset("real/detail-enhance", "结果 · 本次生成")],
         steps: [
             { title: "输入", detail: "毛衫原图和需要增强的针织细节。" },
             { title: "操作", detail: "上传图片、填写要求，选择模型，点击“开始增强”。" },
@@ -55,32 +54,73 @@ export const designExamples: Record<string, DesignExample> = {
     "angle-control": example("angle-control", {
         title: "角度控制 · 补包包侧视图", category: "包包",
         purpose: "为同一产品生成其他视角。", location: "左侧导航 → 角度控制",
-        media: [asset("bag-source", "输入 · 包包正面"), asset("bag-angle", "结果示意 · 侧向视角")],
+        media: [asset("bag-source", "输入 · 包包正面"), asset("real/angle-control", "结果 · 本次视角")],
         steps: [
             { title: "输入", detail: "包包原图和左前方45度视角要求。" },
             { title: "操作", detail: "上传图片、填写视角，选择模型，点击“生成角度图”。" },
-            { title: "结果", detail: "得到包包侧向视图。" },
+            { title: "结果", detail: "与原图相比角度变化较小，未达到要求的明显左前方 45 度视角。" },
         ],
         prompt: "将参考包包呈现为左前方 45 度的三分之二侧视图，展示包身厚度、侧缝及肩带连接，保留包型、皮革材质、颜色与金属环扣，完整白底商品图。",
     }),
     "seamless-stitch": example("seamless-stitch", {
         title: "无缝拼接 · 格纹接成连续图", category: "围巾",
         purpose: "将图案接成连续花型。", location: "左侧导航 → 无缝拼接",
-        media: [asset("pattern-source", "输入 · 驼棕格纹单元")],
+        media: [asset("pattern-source", "输入 · 驼棕格纹单元"), asset("real/seamless-stitch", "结果 · 本次生成")],
         steps: [
             { title: "输入", detail: "一张驼棕格纹平面图。" },
             { title: "操作", detail: "上传图片，选择模型，点击“开始无缝拼接”。" },
             { title: "结果", detail: "得到格纹连续图案。" },
         ],
+        prompt: "保留驼棕配色，将格纹图案整理为边缘可无缝衔接的正视平面花型。",
     }),
     "midjourney-blend": example("midjourney-blend", {
         title: "MJ 多图融合 · 马甲结构融合针织质感", category: "女装 × 毛衫",
         purpose: "融合多张参考图的视觉特点。", location: "左侧导航 → MJ 多图融合",
-        media: [asset("womenswear-source", "输入一 · 马甲结构"), asset("knit-source", "输入二 · 针织肌理")],
+        media: [asset("womenswear-source", "输入一 · 马甲结构"), asset("knit-source", "输入二 · 针织肌理"), asset("real/midjourney-blend", "结果 · 本次生成")],
         steps: [
             { title: "输入", detail: "马甲结构图和毛衫质感图。" },
             { title: "操作", detail: "上传两张参考，选择速度和布局，点击“开始融合”。" },
             { title: "结果", detail: "得到融合两张参考的款式图。" },
+        ],
+    }),
+    "remove-background": example("remove-background", {
+        title: "一键去背景 · 手袋", category: "手袋",
+        purpose: "去掉背景后查看透明边缘。", location: "左侧导航 → 一键去背景",
+        media: [asset("real/remove-background-input-1", "输入 · 手袋原图"), { ...asset("real/remove-background", "结果 · 透明底手袋"), downloadSrc: "/design-examples/real/originals/remove-background.png" }],
+        steps: [
+            { title: "输入", detail: "一张手袋参考图。" },
+            { title: "操作", detail: "选择手袋原图，点“一键去背景”，完成后可下载透明 PNG。" },
+            { title: "结果", detail: "下载本次透明 PNG 可检查主体边缘。" },
+        ],
+    }),
+    "hd-upscale": example("hd-upscale", {
+        title: "高清放大 · 拉链头", category: "拉链头",
+        purpose: "比较放大前后的尺寸与五金细节。", location: "左侧导航 → 高清放大",
+        media: [asset("real/hd-upscale-input-1", "输入 · 拉链头原图"), { ...asset("real/hd-upscale", "结果 · 放大后的五金细节"), downloadSrc: "/design-examples/real/originals/hd-upscale.png" }],
+        steps: [
+            { title: "输入", detail: "一张拉链头参考图。" },
+            { title: "操作", detail: "上传拉链头原图，点“高清放大”并下载原尺寸结果。" },
+            { title: "结果", detail: "本次图片尺寸为 800 × 533 → 3200 × 2132 像素。" },
+        ],
+    }),
+    "vectorize": example("vectorize", {
+        title: "图片转矢量图 · 拉链头", category: "拉链头",
+        purpose: "查看金属照片转成矢量色块后的轮廓。", location: "左侧导航 → 图片转矢量图",
+        media: [asset("real/vectorize-input-1", "输入 · 拉链头原图"), { ...asset("real/vectorize", "结果 · SVG 预览"), downloadSrc: "/design-examples/real/originals/vectorize.svg" }],
+        steps: [
+            { title: "输入", detail: "一张拉链头参考图。" },
+            { title: "操作", detail: "上传照片后点“转为 SVG”，可下载并打开矢量文件。" },
+            { title: "结果", detail: "本次下载文件含可编辑的 SVG 路径。" },
+        ],
+    }),
+    "item-extract": example("item-extract", {
+        title: "提取产品图 · 针织衫", category: "针织衫",
+        purpose: "从服装细节照片中提取完整产品图。", location: "左侧导航 → 提取产品图",
+        media: [asset("real/item-extract-input-1", "输入 · 针织衫原图"), { ...asset("real/item-extract", "结果 · 完整产品"), downloadSrc: "/design-examples/real/originals/item-extract.png" }],
+        steps: [
+            { title: "输入", detail: "一张针织衫参考图。" },
+            { title: "操作", detail: "上传针织衫参考图，点“提取产品图”。" },
+            { title: "结果", detail: "对照原图可查看模型补全的轮廓与细节。" },
         ],
     }),
     video: example("video", {
@@ -101,7 +141,7 @@ export const designExamples: Record<string, DesignExample> = {
     "gpt-chat": example("gpt-chat", {
         title: "对话改图 · 帽子翻边换颜色", category: "帽子",
         purpose: "通过对话持续修改图片。", location: "左侧导航 → 对话改图",
-        media: pair("hat", "输入 · 燕麦色针织帽", "结果示意 · 酒红翻边"),
+        media: [asset("hat-source", "输入 · 燕麦色针织帽"), asset("real/gpt-chat", "结果 · 酒红翻边")],
         steps: [
             { title: "输入", detail: "帽子原图和翻边改酒红的要求。" },
             { title: "操作", detail: "上传图片、填写要求，点击“发送”。" },
@@ -112,7 +152,7 @@ export const designExamples: Record<string, DesignExample> = {
     "creative-text-to-style": example("creative-text-to-style", {
         title: "以文生款 · 海盐蓝圆筒旅行包", category: "旅行配件",
         purpose: "把包型、配色与材质要求变成款式图。", location: "创意设计 → 以文生款",
-        media: [asset("coastal-duffel", "结果示意 · 海盐蓝包身与柠檬黄织带")],
+        media: [asset("real/creative-text-to-style", "结果 · 海盐蓝包身与柠檬黄织带")],
         steps: [
             { title: "输入", detail: "明确包型、包身颜色和提手材质。" },
             { title: "操作", detail: "填写“款式描述”，选择模型，点击“生成款式”。" },
@@ -123,7 +163,7 @@ export const designExamples: Record<string, DesignExample> = {
     "creative-style-to-sketch": example("creative-style-to-sketch", {
         title: "款生线稿 · 毛衫照片转线稿", category: "毛衫",
         purpose: "把款式照片整理成结构线稿。", location: "创意设计 → 款生线稿",
-        media: [asset("knit-source", "输入 · 圆领毛衫"), asset("knit-sketch", "结果示意 · 结构线稿")],
+        media: [asset("knit-source", "输入 · 圆领毛衫"), asset("real/creative-style-to-sketch", "结果 · 结构线稿")],
         steps: [
             { title: "输入", detail: "一张正面完整的毛衫照片。" },
             { title: "操作", detail: "上传照片，选择线条风格和模型，点击“生成线稿”。" },
@@ -134,29 +174,29 @@ export const designExamples: Record<string, DesignExample> = {
     "creative-virtual-try-on": example("creative-virtual-try-on", {
         title: "虚拟试穿 · 产品图与成人模特图", category: "毛衫",
         purpose: "将一件产品的设计带到成人模特上，先确认产品与模特的参考角色。", location: "创意设计 → 虚拟试穿",
-        media: [asset("knit-source", "输入示意 · 毛衫产品图"), asset("model-natural-source", "可选输入示意 · 成人模特与姿态")],
+        media: [asset("knit-source", "输入 · 毛衫产品图"), asset("model-natural-source", "可选输入 · 成人模特与姿态"), asset("real/creative-virtual-try-on", "结果 · 本次生成")],
         steps: [
             { title: "输入", detail: "产品图上传毛衫，模特图上传成人模特照片，两张图分别放入对应位置。" },
             { title: "操作", detail: "填写试穿要求与关键特征保持，再点击“生成试穿效果”，上传不会自动生成。" },
-            { title: "结果", detail: "此处仅为输入示意而非实测结果，实际输出需核对衣物结构与身体关系，不保证身份或真实合身度。" },
+            { title: "结果", detail: "用两张输入图得到模特上身图，可对照领口、肩线和姿势。" },
         ],
         prompt: "让模特图中的成人模特穿着产品图这件燕麦色毛衫，模特图只参考人物与姿态，不沿用其原有毛衣设计。关键特征保持：产品图的圆领、落肩、平针纹理与领口、袖口、下摆罗纹范围，不新增绞花、文字或装饰。",
     }),
     "creative-sketch-to-photo": example("creative-sketch-to-photo", {
         title: "线稿转实拍 · 指定材质与颜色", category: "毛衫",
         purpose: "按线稿结构生成指定材质和颜色的实拍质感效果。", location: "创意设计 → 线稿转实拍",
-        media: [asset("knit-sketch", "输入示意 · 毛衫结构线稿")],
+        media: [asset("knit-sketch", "输入 · 毛衫结构线稿"), asset("real/creative-sketch-to-photo", "结果 · 本次生成")],
         steps: [
             { title: "输入", detail: "上传毛衫线稿，无参考图时直接指定材质和颜色。" },
             { title: "操作", detail: "材质方向填羊毛混纺平针，颜色方向填酒红色，选择白底平铺后点击“生成实拍效果”。" },
-            { title: "结果", detail: "此处仅为输入示意而非实测结果，黑白线稿没有原色信息，生成图不能当作原色还原或生产工艺验证。" },
+            { title: "结果", detail: "黑白线稿生成了酒红色平铺毛衫，可对照下摆和领口。" },
         ],
         prompt: "材质方向：羊毛混纺平针。颜色方向：酒红色 #7B1E32。关键特征保持：线稿的圆领、落肩、袖长、衣长与领口、袖口、下摆罗纹范围。实拍展示方式：白底平铺。不新增绞花、纽扣、文字或流苏。",
     }),
     "creative-local-restyle": example("creative-local-restyle", {
         title: "局部改款 · 马甲换金属扣", category: "女装",
         purpose: "修改服装的指定细节。", location: "左侧导航 → 局部改款",
-        media: pair("womenswear", "输入 · 三颗同色扣马甲", "结果示意 · 哑光金属扣"),
+        media: [asset("womenswear-source", "输入 · 三颗同色扣马甲"), asset("real/creative-local-restyle", "结果 · 哑光金属扣")],
         steps: [
             { title: "输入", detail: "马甲原图和三颗纽扣换金属扣的要求。" },
             { title: "操作", detail: "上传图片、填写改动要求，选择模型，点击“生成设计”。" },
@@ -167,7 +207,7 @@ export const designExamples: Record<string, DesignExample> = {
     "creative-garment-colorway": example("creative-garment-colorway", {
         title: "服装配色 · 毛衫改海军蓝", category: "毛衫",
         purpose: "为同一服装尝试不同配色。", location: "左侧导航 → 服装配色",
-        media: pair("knit", "输入 · 燕麦色毛衫", "结果示意 · 海军蓝"),
+        media: [asset("knit-source", "输入 · 燕麦色毛衫"), asset("real/creative-garment-colorway", "结果 · 海军蓝")],
         steps: [
             { title: "输入", detail: "毛衫原图和海军蓝目标色。" },
             { title: "操作", detail: "上传图片、填写“目标色板”，选择模型，点击“生成设计”。" },
@@ -178,7 +218,7 @@ export const designExamples: Record<string, DesignExample> = {
     "creative-back-design": example("creative-back-design", {
         title: "背面设计 · 针织 Polo 补背面", category: "男装",
         purpose: "根据正面图设计服装背面。", location: "左侧导航 → 背面设计",
-        media: [asset("menswear-source", "输入 · 男装 Polo 正面"), asset("menswear-back", "结果示意 · 背面方案")],
+        media: [asset("menswear-source", "输入 · 男装 Polo 正面"), asset("real/creative-back-design", "结果 · 背面方案")],
         steps: [
             { title: "输入", detail: "针织Polo正面图和简洁背面要求。" },
             { title: "操作", detail: "上传图片、选择背面结构，选择模型，点击“生成设计”。" },
@@ -189,7 +229,7 @@ export const designExamples: Record<string, DesignExample> = {
     "creative-pattern-extract": example("creative-pattern-extract", {
         title: "花型提取 · 围巾照片提取格纹", category: "围巾",
         purpose: "从商品照片中提取平面花型。", location: "创意设计 → 花型提取",
-        media: [asset("scarf-source", "输入 · 格纹围巾"), asset("pattern-source", "结果示意 · 平面格纹")],
+        media: [asset("scarf-source", "输入 · 格纹围巾"), asset("real/creative-pattern-extract", "结果 · 平面格纹")],
         steps: [
             { title: "输入", detail: "一张格纹清楚的围巾照片。" },
             { title: "操作", detail: "上传照片、选择提取范围，选择模型，点击“生成图案”。" },
@@ -200,7 +240,7 @@ export const designExamples: Record<string, DesignExample> = {
     "creative-pattern-colorway": example("creative-pattern-colorway", {
         title: "图案配色 · 水磨石泳装印花", category: "泳装面料",
         purpose: "为同一花型更换颜色。", location: "创意设计 → 图案配色",
-        media: [asset("terrazzo-source", "输入 · 陶土色碎石纹样"), asset("terrazzo", "结果示意 · 海蓝、青绿与沙金")],
+        media: [asset("terrazzo-source", "输入 · 陶土色碎石纹样"), asset("real/creative-pattern-colorway", "结果 · 海蓝、青绿与沙金")],
         steps: [
             { title: "输入", detail: "碎石纹样平面稿和泳装系列目标色板。" },
             { title: "操作", detail: "上传图案、填写“目标色板”，选择模型，点击“生成设计”。" },
@@ -211,7 +251,7 @@ export const designExamples: Record<string, DesignExample> = {
     "creative-pattern-craft": example("creative-pattern-craft", {
         title: "图案工艺 · 格纹呈现提花质感", category: "围巾",
         purpose: "预览图案的刺绣、提花等工艺效果。", location: "创意设计 → 图案工艺",
-        media: [asset("pattern-source", "输入 · 平面格纹"), asset("pattern-craft", "结果示意 · 毛感提花质感")],
+        media: [asset("pattern-source", "输入 · 平面格纹"), asset("real/creative-pattern-craft", "结果 · 毛感提花质感")],
         steps: [
             { title: "输入", detail: "一张驼棕格纹平面图。" },
             { title: "操作", detail: "上传图案，选择“提花”和“毛呢”，点击“生成设计”。" },
@@ -222,7 +262,7 @@ export const designExamples: Record<string, DesignExample> = {
     "creative-accessory-design": example("creative-accessory-design", {
         title: "辅料设计 · 几何纹样拉链头", category: "包包",
         purpose: "将图案应用到服装或包款辅料。", location: "创意设计 → 辅料设计",
-        media: [asset("hardware-source", "输入一 · 拉链头结构"), { src: "/design-examples/diamond-mark.svg", label: "输入二 · 菱形线条", alt: "简洁菱形线条纹样" }, asset("hardware", "结果示意 · 几何压纹拉链头")],
+        media: [asset("hardware-source", "输入一 · 拉链头结构"), asset("real/creative-accessory-design-input-2", "输入二 · 菱形线条"), asset("real/creative-accessory-design", "结果 · 几何压纹拉链头")],
         steps: [
             { title: "输入", detail: "拉链头结构图和菱形纹样图。" },
             { title: "操作", detail: "上传两张图，选择“拉链头”和“仅表面纹样”，点击“生成设计”。" },
@@ -253,7 +293,7 @@ export const designExamples: Record<string, DesignExample> = {
     "series-recipe": example("series-recipe", {
         title: "系列配方 · 毛衫做三个色组", category: "毛衫",
         purpose: "从同一参考展开系列设计方案。", location: "创意设计 → 系列配方",
-        media: pair("knit", "输入 · 燕麦色毛衫", "结果示意 · 海军蓝方案"),
+        media: [asset("knit-source", "输入 · 燕麦色毛衫")],
         steps: [
             { title: "输入", detail: "毛衫原图和海军蓝、酒红、鼠尾草绿三种颜色。" },
             { title: "操作", detail: "配置“系列配色”和三个分支，选择模型，点击“运行配方”。" },
@@ -264,7 +304,7 @@ export const designExamples: Record<string, DesignExample> = {
     prompts: example("prompts", {
         title: "提示词库 · 复用帽子改色要求", category: "帽子",
         purpose: "查找并复用现成提示词。", location: "左侧导航 → 提示词库",
-        media: pair("hat", "输入参考 · 燕麦色针织帽", "目标方向 · 酒红翻边"),
+        media: [asset("hat-source", "输入参考 · 燕麦色针织帽"), asset("real/gpt-chat", "复用方向 · 酒红翻边")],
         steps: [
             { title: "输入", detail: "针织帽翻边改酒红的要求。" },
             { title: "操作", detail: "搜索并复制合适的提示词，替换为当前帽款和颜色。" },
@@ -275,7 +315,7 @@ export const designExamples: Record<string, DesignExample> = {
     "my-prompts": example("my-prompts", {
         title: "我的提示词 · 保存毛衫改色模板", category: "毛衫",
         purpose: "保存和复用自己的提示词模板。", location: "左侧导航 → 我的提示词",
-        media: pair("knit", "输入参考 · 燕麦色毛衫", "目标方向 · 海军蓝"),
+        media: [asset("knit-source", "输入参考 · 燕麦色毛衫"), asset("real/creative-garment-colorway", "复用方向 · 海军蓝")],
         steps: [
             { title: "输入", detail: "一段毛衫改色提示词。" },
             { title: "操作", detail: "点击“新建模板”，填写名称、分类和内容并保存。" },
@@ -286,7 +326,7 @@ export const designExamples: Record<string, DesignExample> = {
     assets: example("assets", {
         title: "素材库 · 整理包款原图与改款", category: "包包",
         purpose: "集中保存和查找设计图片。", location: "左侧导航 → 素材库",
-        media: pair("bag", "输入 · 皮革包原图", "输入 · 麂皮改款方案"),
+        media: [asset("bag-source", "输入 · 皮革包原图"), asset("real/image-edit", "输入 · 麂皮改款方案")],
         steps: [
             { title: "输入", detail: "包款原图和改款图。" },
             { title: "操作", detail: "点击“上传图片”，填写标题和标签。" },
@@ -296,7 +336,7 @@ export const designExamples: Record<string, DesignExample> = {
     "design-library": example("design-library", {
         title: "设计灵感库 · 分享系列方向", category: "男装 × 帽子 × 围巾",
         purpose: "向同事分享设计图片和思路。", location: "左侧导航 → 设计灵感库",
-        media: [asset("menswear", "系列方向 · 男装细撞色边"), asset("hat", "系列方向 · 帽子局部配色"), asset("scarf", "系列方向 · 米白深蓝围巾")],
+        media: [asset("real/creative-back-design", "输入素材 · Polo 背面设计"), asset("real/gpt-chat", "输入素材 · 针织帽翻边改色"), asset("real/canvas-batch-2", "输入素材 · 黑白围巾")],
         steps: [
             { title: "输入", detail: "系列图片、标题和设计思路。" },
             { title: "操作", detail: "点击“分享我的设计”，添加内容并点击“确认公开并发布”。" },
@@ -306,7 +346,7 @@ export const designExamples: Record<string, DesignExample> = {
     "reference-import": example("reference-import", {
         title: "网页采集 · 收集围巾参考图", category: "围巾",
         purpose: "从网页收集图片到素材库。", location: "素材库 → 网页采集",
-        media: [asset("scarf-source", "采集方向 · 驼棕格纹围巾"), asset("scarf", "采集方向 · 米白海军蓝")],
+        media: [asset("scarf-source", "采集方向 · 驼棕格纹围巾"), asset("real/canvas-batch-2", "整理参考 · 黑白围巾")],
         steps: [
             { title: "输入", detail: "一个围巾产品网页链接。" },
             { title: "操作", detail: "点击“采集网页图片”，勾选图片并“读取所选”，再“确认导入”。" },
@@ -319,22 +359,22 @@ const additionalSceneExamples: Record<string, DesignExample> = {
     "virtual-try-on": example("creative-virtual-try-on-text-model", {
         title: "虚拟试穿 · 只有产品图时", category: "毛衫",
         purpose: "没有模特照片时，用文字描述成人模特与试穿场景。", location: "创意设计 → 虚拟试穿",
-        media: [asset("knit-source", "输入示意 · 毛衫产品图")],
+        media: [asset("knit-source", "输入 · 毛衫产品图"), asset("real/creative-virtual-try-on-text-model", "结果 · 本次生成")],
         steps: [
             { title: "输入", detail: "只上传一件毛衫产品图，模特图留空。" },
             { title: "操作", detail: "填写成人模特与试穿要求和关键特征保持，再点击“生成试穿效果”。" },
-            { title: "结果", detail: "此处仅为输入示意而非实测结果，模特依据文字生成，需检查衣物结构与身体关系。" },
+            { title: "结果", detail: "只上传了毛衫图，模型按文字生成了短发成人模特的全身试穿图。" },
         ],
         prompt: "成人模特与试穿要求：短发成年女性，正面全身站姿，简洁黑色长裤与白色影棚，穿着产品图中的毛衫。关键特征保持：原燕麦色、圆领、落肩、平针纹理及罗纹范围，不加绞花、文字或装饰。",
     }),
     "sketch-to-photo": example("creative-sketch-to-photo-material-reference", {
         title: "线稿转实拍 · 搭配材质配色参考", category: "毛衫",
         purpose: "结构以线稿为准，另一张图只提供材质与配色方向。", location: "创意设计 → 线稿转实拍",
-        media: [asset("knit-sketch", "输入示意 · 毛衫结构线稿"), asset("knit-source", "可选输入示意 · 针织材质与配色")],
+        media: [asset("knit-sketch", "输入 · 毛衫结构线稿"), asset("knit-source", "可选输入 · 针织材质与配色"), asset("real/creative-sketch-to-photo-material-reference", "结果 · 本次生成")],
         steps: [
             { title: "输入", detail: "线稿图上传结构线稿，材质与配色参考图上传毛衫照片。" },
             { title: "操作", detail: "材质方向和颜色方向分别填写参考图材质与配色，选择白底悬浮后点击“生成实拍效果”。" },
-            { title: "结果", detail: "此处仅为输入示意而非实测结果，参考图不替换线稿结构，实际颜色与材质效果仍需核对。" },
+            { title: "结果", detail: "两张输入图生成了燕麦色毛衫，可分别对照款式轮廓和材质。" },
         ],
         prompt: "材质方向：参考图中的细密平针与罗纹质感。颜色方向：参考图的燕麦色。关键特征保持：以线稿的圆领、落肩、衣长、袖长与罗纹位置为准，不带入参考图的其他款式结构。实拍展示方式：白底悬浮。",
     }),
@@ -342,6 +382,10 @@ const additionalSceneExamples: Record<string, DesignExample> = {
 
 const imageTools = new Set(["image", "image-edit", "seamless-stitch", "midjourney-blend"]);
 const paths: Record<string, string> = {
+    "/item-extract": "item-extract",
+    "/vectorize": "vectorize",
+    "/hd-upscale": "hd-upscale",
+    "/remove-background": "remove-background",
     "/video": "video", "/chat": "gpt-chat", "/prompts": "prompts", "/my-prompts": "my-prompts",
     "/assets": "assets", "/design-library": "design-library", "/reference-import": "reference-import",
     "/creative/pattern-placement": "pattern-placement", "/creative/pattern-repeat": "pattern-repeat",

@@ -1,3 +1,4 @@
+import { TutorialButton } from "@/components/tutorials/tutorial-button";
 import { useUiText } from "@/lib/i18n";
 import { DisplayText, DisplayTranslationPreview, useDisplayText } from "@/hooks/use-display-text";
 import { useEffect, useRef, useState } from "react";
@@ -82,6 +83,7 @@ export function CanvasDesignTemplateDialog({ hasReference, onApply, onClose }: {
     } });
     return <Modal open centered title={t("整套服装画布模板")} footer={null} onCancel={onClose} width={800}>
         <p className="mb-3 text-sm opacity-70">{hasReference ? t("使用所选图片作为共同参考，保留原图。") : t("先创建参考图片节点，上传服装图后开始。")}{t("每个模板新增 3 个可编辑生成配置及连线，分别点击配置中的“生成”才会调用模型。")}</p>
+        <TutorialButton topic="canvas-template" label="模板改图" caption="模板教学" />
         <Segmented className="mb-3" value={tab} onChange={value => setTab(value)} options={[{ label: t("内置模板"), value: "builtin" }, { label: t("我的模板{value1}", { value1: personal.length ? `（${personal.length}）` : "" }), value: "mine" }]} />
         <p className="mb-4 text-xs opacity-60">{t("我的模板按当前员工保存在本浏览器，刷新或重开后可复用；暂不跨设备同步。仅保存名称和提示词，不绑定这次的参考图片。")}</p>
         {notice ? <Alert className="!mb-3" type={notice.error ? "error" : "success"} title={<DisplayText text={notice.text} />} /> : null}

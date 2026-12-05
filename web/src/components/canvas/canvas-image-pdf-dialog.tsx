@@ -1,3 +1,4 @@
+import { TutorialButton } from "@/components/tutorials/tutorial-button";
 import { displayNotice } from "@/hooks/use-display-text";
 import { useUiText, uiText } from "@/lib/i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -82,6 +83,7 @@ export function CanvasImagePdfDialog({ nodes, defaultSelectedIds = [], defaultNa
             </div>
         }>
             <div className="space-y-4 py-2">
+                <TutorialButton topic="canvas-export" label="导出图片集" caption="导出教学" />
                 <label className="block space-y-2"><span className="text-sm font-medium">{t("图片集名称")}</span><Input aria-label={t("图片集名称")} value={setName} maxLength={100} disabled={busy} onChange={(event) => setSetName(event.target.value)} placeholder={t("例如：秋冬印花方案")} /></label>
                 <Radio.Group aria-label={t("图片集导出方式")} value={mode} disabled={busy} onChange={(event) => setMode(event.target.value)} className="flex flex-wrap gap-2" options={[{ value: "png", label: t("PNG 图片（ZIP）") }, { value: "jpg", label: t("JPG 图片（ZIP）") }, { value: "images", label: t("原图（ZIP）") }, { value: "merged", label: t("合并多页 PDF") }, { value: "separate", label: t("每张一个 PDF（ZIP）") }]} />
                 <p className="text-xs leading-5" style={{ color: token.colorTextSecondary }}>{t("逐张导出所选图片，不会把整个画布合成一张图。按下方编号导出，勾选后可上移或下移。")}{mode === "images" ? t("保留原始图片格式与文件内容，按图片名称和版本命名，不压缩画质。") : mode === "png" || mode === "jpg" ? t("保持原图像素尺寸，不裁切。{value1}格式转换时，动态图仅导出静态画面。", { value1: mode === "png" ? uiText("PNG 保留已有透明区域。") : uiText("JPG 为高质量有损格式，透明区域填充白色，不保证逐像素一致。") }) : t("每张图独占一页，保持原图比例、不裁切；按 96 px = 72 pt 设置页面（超长图等比缩放）。PNG/JPEG 直接嵌入，其他格式转为静态 PNG。")}</p>

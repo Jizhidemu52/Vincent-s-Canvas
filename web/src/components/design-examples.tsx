@@ -36,7 +36,7 @@ export function DesignExampleArticle({ example }: { example: DesignExample }) {
                 </video> : <WorkbenchImage src={media.src} alt={display(media.alt)} loading="lazy" decoding="async" width={1536} height={1024} className="aspect-[3/2] w-full object-contain" />}
                 <figcaption className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-border px-3 py-2 text-xs">
                     <span className="font-medium">{display(media.label)}</span>
-                    <a href={media.kind === "video" ? media.downloadSrc ?? media.src : media.src} download={(media.kind === "video" ? media.downloadSrc ?? media.src : media.src).split("/").at(-1)} className="inline-flex items-center gap-2 rounded py-1 text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring" aria-label={t("下载{label}", { label: display(media.label) })}><Download size={13} />{media.kind === "video" ? t("下载原视频") : t("下载教学素材")}</a>
+                    <a href={media.downloadSrc ?? media.src} download={(media.downloadSrc ?? media.src).split("/").at(-1)} className="inline-flex items-center gap-2 rounded py-1 text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring" aria-label={t("下载{label}", { label: display(media.label) })}><Download size={13} />{media.kind === "video" ? t("下载原视频") : t("下载教学素材")}</a>
                 </figcaption>
             </figure>)}
         </div>

@@ -29,28 +29,21 @@ function renderCreativeHome() {
 }
 
 describe("new creative scene covers and operation examples", () => {
-    test("all eight catalog covers resolve to delivered files while standalone scenes retain their assets", () => {
+    test("each creative entry displays the real output of its own example", () => {
         const html = renderCreativeHome();
-        const images = [...html.matchAll(/<img\b[^>]*src="([^"]+)"[^>]*>/g)];
-        const sources = images.map(match => match[1]!);
-        expect(sources).toHaveLength(8);
         expect(creativeCatalogPresets).toHaveLength(8);
-        for (const src of sources) expect(existsSync(resolve(import.meta.dirname, "../public", src.slice(1)))).toBe(true);
-        for (const preset of creativePresets.filter(preset => !["virtual-try-on", "sketch-to-photo"].includes(preset.id))) {
-            const src = `/creative-scenes/v2/${preset.id}.preview.webp`;
-            expect(existsSync(resolve(import.meta.dirname, "../public", src.slice(1)))).toBe(true);
-            if (["local-restyle", "garment-colorway", "back-design"].includes(preset.id)) expect(sources).not.toContain(src);
-            else expect(sources).toContain(src);
+        for (const preset of creativeCatalogPresets) {
+            const example = designExampleForScene(preset.id)!;
+            const result = example.media.at(-1)!;
+            expect(html).toContain(result.src);
+            expect(result.src).toBe(`/design-examples/real/creative-${preset.id}.webp`);
+            const input = example.media.find(item => item.label.startsWith("输入"));
+            if (input) expect(html).toContain(input.src);
         }
-        expect(images.find(match => match[1] === "/design-examples/knit-source.webp")?.[0]).toContain('alt="输入示意 · 毛衫产品图"');
-        expect(images.find(match => match[1] === "/design-examples/knit-sketch.webp")?.[0]).toContain('alt="输入示意 · 毛衫结构线稿"');
-        expect(html).not.toContain("/virtual-try-on.preview.webp");
-        expect(html).not.toContain("/sketch-to-photo.preview.webp");
-        expect(html.match(/输入示意 · 毛衫产品图/g)).toHaveLength(2);
-        expect(html.match(/输入示意 · 毛衫结构线稿/g)).toHaveLength(2);
+        expect(html).not.toContain(".preview.webp");
     });
 
-    test.each(["virtual-try-on", "sketch-to-photo"])("%s has two usable input-only examples with real assets and exact action labels", sceneId => {
+    test.each(["virtual-try-on", "sketch-to-photo"])("%s has two verified input and output examples with real assets and exact action labels", sceneId => {
         const examples = designExamplesForScene(sceneId);
         expect(examples).toHaveLength(2);
         expect(examples[0]).toBe(designExampleForScene(sceneId));
@@ -58,11 +51,12 @@ describe("new creative scene covers and operation examples", () => {
         for (const example of examples) {
             expect(example.steps.map(step => step.title)).toEqual(["输入", "操作", "结果"]);
             expect(example.steps[1]!.detail).toContain(action);
-            expect(example.steps[2]!.detail).toContain("仅为输入示意而非实测结果");
+            expect(example.media.filter(media => media.label.startsWith("结果"))).toHaveLength(1);
+            expect(example.media.at(-1)?.src).toBe(`/design-examples/real/${example.id}.webp`);
             expect(example.prompt).toBeTruthy();
             expect(example.prompt).not.toMatch(/保留绞花|保持绞花|保留六列绞花/);
             for (const media of example.media) {
-                expect(media.label).toContain("输入示意");
+                expect(media.label).toMatch(/输入|结果/);
                 expect(existsSync(resolve(import.meta.dirname, "../public", media.src.slice(1)))).toBe(true);
             }
             const html = renderToStaticMarkup(<DesignExampleArticle example={example} />);

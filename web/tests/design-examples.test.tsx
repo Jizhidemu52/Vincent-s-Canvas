@@ -13,8 +13,8 @@ import { creativePresets, isStandaloneCreativePreset } from "@/lib/creative-pres
 import { i18nHarness } from "./helpers/i18n-harness";
 
 describe("concise illustrated design examples", () => {
-    test("all 27 module-specific examples use one short sentence for input, action and result", () => {
-        expect(Object.keys(designExamples)).toHaveLength(27);
+    test("all 31 module-specific examples use one short sentence for input, action and result", () => {
+        expect(Object.keys(designExamples)).toHaveLength(31);
         for (const example of Object.values(designExamples)) {
             expect(example.steps.map(step => step.title)).toEqual(["输入", "操作", "结果"]);
             for (const step of example.steps) {
@@ -50,12 +50,12 @@ describe("concise illustrated design examples", () => {
                 expect(media.src).toStartWith("/design-examples/");
                 expect(existsSync(resolve(import.meta.dirname, "../public", media.src.slice(1)))).toBe(true);
                 if (media.kind === "video") expect(existsSync(resolve(import.meta.dirname, "../public", media.poster.slice(1)))).toBe(true);
-                if (media.kind === "video" && media.downloadSrc) expect(existsSync(resolve(import.meta.dirname, "../public", media.downloadSrc.slice(1)))).toBe(true);
-                expect(media.label).toMatch(/输入|结果示意|结果视频|参考|方向/);
+                if (media.downloadSrc) expect(existsSync(resolve(import.meta.dirname, "../public", media.downloadSrc.slice(1)))).toBe(true);
+                expect(media.label).toMatch(/输入|结果|参考|方向/);
                 expect(media.alt).not.toBe("");
             }
         }
-        expect(designExamples["image-edit"].media.map(media => media.label)).toEqual(["输入 · 皮革包原图", "结果示意 · 麂皮包身"]);
+        expect(designExamples["image-edit"].media.map(media => media.label)).toEqual(["输入 · 皮革包原图", "结果 · 麂皮包身"]);
         expect(designExamples.video.media[0].label).toBe("输入 · 模特毛衫参考帧");
     });
 
@@ -94,7 +94,7 @@ describe("concise illustrated design examples", () => {
         const edit = renderToStaticMarkup(<MemoryRouter initialEntries={["/image?tool=image-edit"]}><PracticeExampleRecord /></MemoryRouter>);
         expect(edit.match(/<img\b/g)).toHaveLength(2);
         expect(edit).toContain("输入 · 皮革包原图");
-        expect(edit).toContain("结果示意 · 麂皮包身");
+        expect(edit).toContain("结果 · 麂皮包身");
         const video = renderToStaticMarkup(<MemoryRouter initialEntries={["/video"]}><PracticeExampleRecord /></MemoryRouter>);
         expect(video.match(/<img\b/g)).toHaveLength(2);
         expect(video).toContain("输入 · 模特毛衫参考帧");

@@ -5,7 +5,7 @@ import { buildCreativePresetHref, creativePresetGroups, creativeCatalogPresets }
 import { isModuleAvailable, useModuleStore } from "@/stores/use-module-store";
 import { useBusinessConfigStore } from "@/stores/use-business-config-store";
 import type { ModuleKey } from "@/services/api/modules";
-import { sceneSummaries } from "./scene-form-model";
+import { designExampleForScene } from "@/lib/design-examples";
 import { useNavigationPreferences } from "@/hooks/use-navigation-preferences";
 import { WorkbenchImage } from "@/components/workbench-image";
 import "./creative.css";
@@ -15,10 +15,6 @@ const workbenches = [
     { key: "pattern-repeat", title: "花型循环", description: "直排、半落与镜像循环，按物理尺寸设置画布，导出花型与完整工程。", mode: "本地编辑 · 无需 API" },
 ] as const;
 
-const inputCovers: Record<string, { src: string; label: string }> = {
-    "virtual-try-on": { src: "/design-examples/knit-source.webp", label: "输入示意 · 毛衫产品图" },
-    "sketch-to-photo": { src: "/design-examples/knit-sketch.webp", label: "输入示意 · 毛衫结构线稿" },
-};
 
 export default function CreativePage() {
     useUiText();
@@ -43,16 +39,20 @@ export default function CreativePage() {
                 return items.length ? <section className="creative-section" key={group.id} aria-labelledby={`creative-${group.id}`}>
                     <h2 id={`creative-${group.id}`}>{uiText(group.title || "")}<span>{String(items.length).padStart(2, "0")}</span></h2>
                     <div className="creative-grid">
-                        {items.map((preset) => <article key={preset.id} className="creative-card flex flex-col">
+                        {items.map((preset) => {
+                        const example = designExampleForScene(preset.id)!;
+                        const input = example.media.find(item => item.label.startsWith("输入"));
+                        const output = example.media.at(-1)!;
+                        return <article key={preset.id} className="creative-card flex flex-col">
                             <Link to={buildCreativePresetHref(preset)} className="block flex-1 text-inherit no-underline">
-                            <div className={`creative-cover${inputCovers[preset.id] ? " creative-input-cover" : ""}`}>
-                                <WorkbenchImage src={inputCovers[preset.id]?.src ?? `/creative-scenes/v2/${preset.id}.preview.webp`} alt={inputCovers[preset.id] ? uiText(inputCovers[preset.id].label) : uiText("{input} → {output}的功能示意", { input: uiText(sceneSummaries[preset.id]?.input || ""), output: uiText(sceneSummaries[preset.id]?.output || "") })} loading="lazy" decoding="async" />
-                                <div className="creative-cover-flow" aria-hidden="true">{inputCovers[preset.id] ? <span>{uiText(inputCovers[preset.id].label)}</span> : <><span>{uiText(sceneSummaries[preset.id]?.input || "")}</span><ArrowRight size={15} /><span>{uiText(sceneSummaries[preset.id]?.output || "")}</span></>}</div>
+                            <div className="creative-cover">
+                                {input && <figure><WorkbenchImage src={input.src} alt={uiText(input.alt)} loading="lazy" /><figcaption>{uiText("原图")}</figcaption></figure>}
+                                <figure><WorkbenchImage src={output.src} alt={uiText(output.alt)} loading="lazy" /><figcaption>{uiText("实际输出")}</figcaption></figure>
                             </div>
                             <div className="creative-card-copy"><h3>{uiText(preset.title || "")}<ArrowRight size={16} strokeWidth={1.5} /></h3><p>{uiText(preset.description || "")}</p></div>
                             </Link>
                             {pinButton(`creative-${preset.id}`, preset.title)}
-                        </article>)}
+                        </article>})}
                     </div>
                 </section> : null;
             })}

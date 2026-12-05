@@ -24,15 +24,17 @@ export function createCanvasExampleGraph(makeId: () => string = nanoid) {
         return node;
     };
     addText(`${CANVAS_EXAMPLE_OVERVIEW_PREFIX}${makeId()}`, "设计教学画布 · 从这里开始", `设计教学画布\n10 份流程画面 · ${Object.keys(canvasExampleControlProof).length} 项按钮配有实操截图\n\n右上“教学目录” → 设计案例：看输入、操作画面和结果。\n按钮详解保留 ${canvasExampleControlSteps.length} 项用法；没有截图的条目标注“未逐项实测”。`, { x: 0, y: 0 }, 1260, 340, 30);
-    addText(`canvas-example-intro-${makeId()}`, "怎么使用这张教学板", "看图\n第一次使用：右上点“教学目录”，先到第 02 课练习上传图片。\n\n动手\n点第 07 课“到练习”，选中帽图 → 图片编辑 → 矩形。画一个框后保存为新版本，观察两张图。\n\n示例身份\nAI 效果参考不是本次生成记录；配置、工作流和助手草稿均未自动执行。", { x: 0, y: 380 }, 1260, 340, 22);
+    addText(`canvas-example-intro-${makeId()}`, "怎么使用这张教学板", "看图\n第一次使用：右上点“教学目录”，先到第 02 课练习上传图片。\n\n动手\n点第 07 课“到练习”，选中帽图 → 图片编辑 → 矩形。画一个框后保存为新版本，观察两张图。\n\n示例身份\n配置、串联和批量案例展示实际模型返回的图片。下方练习由你手动运行。", { x: 0, y: 380 }, 1260, 340, 22);
 
     canvasExampleLessons.forEach((lesson, index) => {
         const x = index % 2 * 2140, y = 900 + Math.floor(index / 2) * 3420;
         const caseId = () => `${canvasExampleNodePrefix(lesson.id, "case")}${makeId()}`;
         const practiceId = () => `${canvasExampleNodePrefix(lesson.id, "practice")}${makeId()}`;
         const practice = canvasExamplePractices[lesson.id];
-        addText(caseId(), `${lesson.number} · ${lesson.title}`, `${lesson.number}  ${lesson.title}\n${lesson.scenario}\n左：输入与结果　右：本地实际操作画面（可双击放大）`, { x, y }, 1820, 200, 28);
-        nodes.push({ id: caseId(), type: CanvasNodeType.Image, title: `${lesson.productName} · 输入原图 · AI教学素材`, position: { x, y: y + 230 }, width: 350, height: 233.3333, metadata: { content: `/design-examples/${lesson.product}-source.webp`, naturalWidth: 1536, naturalHeight: 1024, mimeType: "image/webp", status: "idle", locked: true } });
+        addText(caseId(), `${lesson.number} · ${lesson.title}`, `${lesson.number}  ${lesson.title}\n${practice.input ? practice.annotation : lesson.scenario}\n左：输入与结果　右：本地实际操作画面（可双击放大）`, { x, y }, 1820, 200, 28);
+        const original = practice.input ?? { src: `/design-examples/${lesson.product}-source.webp`, label: `${lesson.productName} · 输入原图`, width: 1536, height: 1024 };
+        const originalHeight = Math.min(235, 350 * original.height / original.width);
+        nodes.push({ id: caseId(), type: CanvasNodeType.Image, title: original.label, position: { x, y: y + 230 }, width: originalHeight * original.width / original.height, height: originalHeight, metadata: { content: original.src, naturalWidth: original.width, naturalHeight: original.height, mimeType: "image/webp", status: "idle", locked: true } });
         nodes.push({ id: caseId(), type: CanvasNodeType.Image, title: practice.evidence, position: { x: x + 400, y: y + 230 }, width: 1420, height: 1420 * 900 / 1366, metadata: { content: canvasPracticeImage(practice.image), naturalWidth: 1366, naturalHeight: 900, mimeType: "image/jpeg", status: "idle", locked: true } });
         if (practice.resultImage) {
             addText(caseId(), practice.resultLabel!, practice.resultLabel!, { x, y: y + 475 }, 350, 95, 19);
@@ -76,7 +78,7 @@ export function createCanvasExampleGraph(makeId: () => string = nanoid) {
             addText(practiceId(), "继续制作下一版", "输入\n已生成的男装 Polo 细边版本。\n\n操作\n选中结果 → AI 编辑 → 基于此图继续，填写下一版要求。\n\n结果\n保留当前版，追加新的修改版本。", { x: x + 1120, y: y + 1150 }, 650, 370);
         } else if (lesson.id === "compare") {
             const second = image("bag", "麂皮改款 · 对比练习图", 560);
-            second.metadata!.content = "/design-examples/bag.webp";
+            second.metadata!.content = "/design-examples/real/image-edit.webp";
             addText(practiceId(), "比较包款变化", "输入\n包款原图与麂皮版本。\n\n操作\n打开高级对比，拖动滑块查看包身、肩带和五金。\n\n结果\n看清哪些部分发生变化，选出需要保留的方案。", { x: x + 1120, y: y + 1150 }, 650, 360);
         } else {
             const practice: Record<Exclude<CanvasExampleLessonId, "nodes" | "config" | "connections" | "batch" | "versions" | "compare">, string> = {

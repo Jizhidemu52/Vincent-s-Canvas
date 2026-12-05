@@ -1,3 +1,4 @@
+import { TutorialButton } from "@/components/tutorials/tutorial-button";
 import {TryoutSwatch,type DropColor,type TryoutChip} from "./tryout-swatch";
 import { TryoutPalette } from "./tryout-palette";
 import {TryoutMaterials} from "./tryout-materials";
@@ -56,16 +57,18 @@ export function CanvasDesignToolbox({node,count,selectedCount,onEdit,onRun,onBoa
             <button type="button" aria-pressed={!discussion} onClick={()=>setTab("toolbox")} className="min-h-9 rounded-md px-2" style={{fontWeight:discussion?400:650}}>{t("工具箱")}</button>
             <button type="button" aria-pressed={discussion} onClick={()=>setTab("discussion")} className="min-h-9 rounded-md px-2" style={{fontWeight:discussion?650:400}}>{t("设计讨论")}</button>
             <button type="button" aria-label={t("收起试款台")} onClick={onClose} className="ml-auto grid size-8 place-items-center"><ChevronUp size={15}/></button>
-        </div>:<header className="tb-head"><strong>{t("试款台")}</strong><span title={node?.title}>{node?.title||t(selectedCount?"已选多项":"未选中")}</span></header>}
+        </div>:<header className="tb-head"><strong>{t("试款台")}</strong><TutorialButton topic="canvas-tryout" label="试款台试色" caption="试色视频" /><span title={node?.title}>{node?.title||t(selectedCount?"已选多项":"未选中")}</span></header>}
         {!discussion?<div className="tb-scroll">
             <h4>{t("1 试色")}<em>{t("快速出款")}</em></h4>
             <p className="tb-hint">{t("把颜色拖到产品上，旁边直接出这个颜色的款。原款不动。")}</p>
             <TryoutPalette shelf={shelf} selectedId={selectedProduct} onColor={batch.apply} writable={writable} beforeEdit={beforeEdit} group={groupButton(shelf.kit.colors,t("试整组色板"))}/>
             <h4>{t("2 试材质")}<em>{t("快速出款")}</em></h4>
+            <TutorialButton topic="canvas-material" label="换材质" caption="换材质教学" />
             <p className="tb-hint">{t("把材质拖到产品上，松手后生成整件换材质款，原款不动。")}</p>
             <TryoutMaterials productCount={batch.products.length} shelf={shelf} selectedId={selectedProduct} onColor={batch.apply} writable={writable} beforeEdit={beforeEdit} group={groupButton(shelf.kit.materials,t("试整组材质"))}/>
             {groupNotice&&<p role="status">{groupNotice}</p>}
             <h4>{t("3 上身")}<em>{t("快速上身")}</em></h4>
+            <TutorialButton topic="canvas-wear-board" label="上身与提案" caption="上身与提案教学" />
             <p className="tb-hint">{t("把模特拖到某一款上，上身图出现在这一款的正下方。不选模特也行，系统自动配。")}</p>
             <TryoutModels nodeId={selectedProduct} count={batch.products.length} writable={writable} onDrop={batch.apply}/>
             <h4>{t("4 出提案")}<em>{t("即时")}</em></h4>

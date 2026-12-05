@@ -95,6 +95,7 @@ export const CanvasTopBar = memo(function CanvasTopBar({
                             <Tooltip title={uiText("点击或按 Enter 修改画布名称")}><button type="button" onClick={onStartTitleEditing} onKeyDown={event => { if (event.key === "F2") { event.preventDefault(); onStartTitleEditing(); } }}><span>{display(title)}</span><Pencil className="cw-title-pencil size-3" aria-hidden /></button></Tooltip>
                         )}
                     </div>
+                    <button type="button" className="inline-flex min-h-10 items-center gap-1 rounded px-1 text-xs" aria-label={uiText("画布视频教程")} onClick={() => setTutorialOpen(true)}><BookOpen size={16} />{uiText("教程")}</button>
                     <CanvasSaveStatus compact />
                     <Tooltip title={uiText("复制链接；不会公开画布。本机试用跨设备请导出")}><button type="button" className="cw-share" aria-live="polite" onClick={() => void copyLink()}>{copied ? <><Check size={14} />{uiText("已复制")}</> : (locale === "en-US" ? "Copy link" : staticUiText("复制链接"))}</button></Tooltip>
                 </div>

@@ -33,7 +33,7 @@ export const canvasExampleLessons = [
         location: "节点左右连接点 → 配置节点 → 运行工作流",
     },
     {
-        id: "batch", number: "05", title: "批量处理围巾", product: "scarf", productName: "围巾",
+        id: "batch", number: "05", title: "批量改图", product: "scarf", productName: "围巾",
         scenario: "围巾统一米白／深蓝格纹色组，各款独立出图",
         prepare: "三张围巾原图和统一米白、深蓝的改色要求。",
         action: "加入三张主图，选择逐图执行，写统一要求后生成。",

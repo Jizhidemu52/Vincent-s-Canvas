@@ -1,3 +1,4 @@
+import { TutorialButton } from "@/components/tutorials/tutorial-button";
 import { CanvasEntryUsage } from "@/components/canvas/canvas-entry-usage";
 import { useUiText } from "@/lib/i18n";
 import type { Dispatch, SetStateAction } from "react";
@@ -72,6 +73,7 @@ export default function CanvasBatchEditDialog({
                 <div className="flex items-center gap-2">
                     <Select aria-label={t("切换批次")} className="min-w-0 flex-1" value={activeBatchId} onChange={onSelectBatch}
                         options={batches.map(batch => ({ value: batch.id, label: `${batch.label} · ${t(batch.status === "running" ? "处理中" : batch.status === "pending" ? "待核查" : batch.status === "finished" ? "已结束" : "草稿")} · ${batch.completed}/${batch.total}` }))} />
+                    <TutorialButton topic="canvas-batch" label="批量改图" caption="视频教程" />
                     <Button onClick={onNewBatch}>{t("新批次")}</Button>
                 </div>
                 <div className="rounded-lg border px-3 py-2 text-xs leading-5" style={{ borderColor: theme.node.stroke, background: theme.node.fill, color: theme.node.text }}>{t("可多选 1–100 张图片，每张独立生成 1 张结果，原图保留。")}</div>

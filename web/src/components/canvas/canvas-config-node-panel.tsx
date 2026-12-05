@@ -1,3 +1,4 @@
+import { TutorialButton } from "@/components/tutorials/tutorial-button";
 import { canvasVideoConfig, videoConfigPatch } from "@/lib/canvas/canvas-video-config";
 import { CanvasEntryUsage } from "@/components/canvas/canvas-entry-usage";
 import { ImageQualityTierPicker } from "@/components/image-quality-tier-picker";
@@ -195,6 +196,7 @@ export function CanvasConfigNodePanel({ node, isRunning, templateTaskCount = 0, 
                         onChange={value => changeInputMode(value as "per-image" | "combined")}
                         options={[{ value: "per-image", label: t("逐图执行 · {value1} 个任务", { value1: inputImageTaskCount }) }, { value: "combined", label: t("合并参考 · 1 个任务") }]} />
                 </div> : <div>{workflow ? t("工作流：左侧接原图或上一步，右侧接下一步配置") : t("左侧接素材；右侧接下一步生图配置可创建工作流")}</div>}
+                {mode === "image" && <span onPointerDown={event => event.stopPropagation()}><TutorialButton topic="canvas-workflow" label="串联工作流" caption="串联教学" />{showInputMode && <TutorialButton topic="canvas-references" label="多图参考" caption="参考图教学" />}</span>}
                 {workflow ? <div role="status">{workflow.stepStatus === "success" ? t("本步已完成，再次运行会复用结果") : workflow.stepStatus === "running" ? isRunning ? t("本步正在执行") : t("请点击继续工作流查询原任务，不会重复生成") : workflow.stepStatus === "stale" ? t("上游或参数已变化，运行时更新本步") : workflow.stepStatus === "failed" ? t("本步失败，下游未提交") : t("上游出图后自动执行本步")} {t(" · 每步单独调用，请保持本页打开")}</div> : null}
                 {workflow?.onRunStep ? <div className="mt-1 flex gap-2"><Button size="small" disabled={isRunning} onClick={() => workflow.onRunStep?.(true)}>{staticUiText("重跑本步")}</Button><Button size="small" disabled={isRunning} onClick={() => workflow.onRunStep?.(false)}>{staticUiText("从本步开始")}</Button></div> : null}
                 {taskCount > 0 ? <div role="status"><span style={{ color: theme.node.text }}>{t("待执行 {count} 个任务", { count: taskCount })}</span> · {separateImages ? t("每个任务主图均为图片1，公共参考从图片2起") : t("每个任务使用自身输入与公共素材")}</div> : showInputMode ? <div role="status">{t("多张参考图共同生成 1 张结果")}</div> : null}

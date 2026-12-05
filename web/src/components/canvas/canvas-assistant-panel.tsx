@@ -1,3 +1,4 @@
+import { TutorialButton } from "@/components/tutorials/tutorial-button";
 import { staticUiText } from "@/lib/static-ui-copy";
 import { useUiText, uiText, useUiLocale } from "@/lib/i18n";
 import {
@@ -5187,6 +5188,7 @@ function AgentGenerationControls({
                         {t("出图设置")}
                     </button>
                 </Popover>
+                <TutorialButton topic={isImage ? "canvas-chat" : "canvas-video"} label="对话模型设置" caption="模型教学" />
             </div>
         </>
     );

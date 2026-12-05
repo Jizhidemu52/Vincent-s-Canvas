@@ -11,6 +11,12 @@ import { useDisplayText } from "@/hooks/use-display-text";
 import { TutorialButton } from "@/components/tutorials/tutorial-button";
 import { displayText } from "@/lib/display-translations";
 
+const lessonVideo = {
+    view: "canvas-view-nodes", nodes: "canvas-view-nodes", config: "canvas-references", connections: "canvas-workflow",
+    batch: "canvas-batch", versions: "canvas-iterate", local: "canvas-mark", compare: "canvas-compare",
+    assistant: "canvas-chat", delivery: "canvas-export",
+} as const;
+
 /** Navigation changes the viewport only; it never edits, selects, or executes lesson nodes. */
 export function CanvasExampleNavigator({ nodes, onNavigate }: { nodes: CanvasNodeData[]; onNavigate: (ids: string[]) => void }) {
     const t = useUiText();
@@ -67,6 +73,7 @@ export function CanvasExampleNavigator({ nodes, onNavigate }: { nodes: CanvasNod
                 {lessons.map(lesson => <li key={lesson.id} className="rounded px-1 py-2"><div className="flex items-center justify-between gap-2">
                     <span className="min-w-0 text-xs leading-5">{lesson.number} · {display(lesson.title)}</span>
                     <div className="flex shrink-0 gap-1">
+                        <TutorialButton topic={lessonVideo[lesson.id]} label={display(lesson.title)} caption="视频" />
                         <button type="button" disabled={!lesson.cases.length} aria-label={t("{number} {title}：看案例", { number: lesson.number, title: display(lesson.title) })} className="min-h-9 rounded px-2 text-xs hover:underline disabled:opacity-40" style={{ color: theme.node.text }} onClick={() => navigate(lesson.cases)}>{t("看案例")}</button>
                         <button type="button" disabled={!lesson.practice.length} aria-label={t("{number} {title}：到练习", { number: lesson.number, title: display(lesson.title) })} className="min-h-9 rounded px-2 text-xs hover:underline disabled:opacity-40" style={{ color: theme.node.text, background: theme.toolbar.itemHover }} onClick={() => navigate(lesson.practice)}>{t("到练习")}</button>
                     </div></div>
