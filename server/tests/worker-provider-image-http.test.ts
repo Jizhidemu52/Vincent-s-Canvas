@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import ts from "typescript";
 import {createHash} from "node:crypto";
 import {recordTryoutResult,downloadTryoutResult,downloadSingleImageOriginal} from "../src/tryout-result-receipt";
-import { ApiMartImageQueryRetryable, ApiMartImageTaskPending, preflightApiMartImageRequest, stepApiMartImageTask, type ApiMartImageTaskInput } from "../src/apimart-image";
+import { acceptsInlineEditReferences, ApiMartImageQueryRetryable, ApiMartImageTaskPending, preflightApiMartImageRequest, stepApiMartImageTask, type ApiMartImageTaskInput } from "../src/apimart-image";
 import { assertImageEditMaskSupport, prepareImageEditInput } from "../src/image-edit-input";
 import { validateQuickImageSource } from "../src/image-result-processing";
 import { ProviderImageAccess } from "../src/provider-image-access";
@@ -84,7 +84,7 @@ function harness(options: { origin?: string; creativeUpload?:boolean; failIssue?
     if (method === "POST" && url.endsWith("/custom/image")) return Response.json({ resultUrls: ["https://provider.invalid/custom-result.png"] });
     throw new Error(`Unexpected provider request: ${method} ${url}`);
   };
-  const dependencies = { recraftProviderId, recordSyncResult, readSyncResult,
+  const dependencies = { acceptsInlineEditReferences, recraftProviderId, recordSyncResult, readSyncResult,
     createHash,portraitSourceOwner:async()=>"original-admin",assertPortraitSubmission:async()=>{events.push("validate-portrait-slot");},
     withTransaction:async(_db:unknown,f:(c:typeof db)=>Promise<unknown>)=>f(db),
     tryoutReferenceService:()=>async(input:{ownerId:string;tier:string;read:()=>Promise<{assetId?:string;bytes:Uint8Array}>})=>{expect(input.ownerId).toBe(options.creativeUpload?newTask().user_id:"original-admin");expect(input.tier).toBe("hd");const source=await input.read();expect(source.bytes).toEqual(bytes);return "https://provider.invalid/"+(options.creativeUpload?source.assetId:"portrait-original")+".png";},
@@ -163,6 +163,28 @@ test("fresh Flare uses ordered HTTP references through the real provider adapter
   expect(h.events).toEqual(["load", "prepare", "grant", "grant", "grant", "persist", "fetch", "persist"]);
   expect(task.upstream_task_id).toBe("upstream-owned");
   expect(h.downloads()).toBe(0);
+});
+
+test.each(["gpt-image-2.6-flare", "gpt-image-2.6-sunburst", "gemini-nano-banana-2.1", "gpt-image-2.5-flare", "gpt-image-2.5-sunburst"])("APIB %s submits owned originals inline and resumes without uploading or resubmitting", async model => {
+  const h = harness({ origin: "" });
+  const task = { ...providerTask(), base_url: "https://api.apib.ai/v1", model_id: model };
+  await expect(h.dispatch(task)).rejects.toBeInstanceOf(ApiMartImageTaskPending);
+  expect(h.calls[0]?.payload?.image_urls).toEqual(sources.map(source => `data:${source.mimeType};base64,${source.bytes.toString("base64")}`));
+  expect(h.grants).toHaveLength(0);
+  await h.dispatch(task);
+  expect(h.calls.map(call => call.method)).toEqual(["POST", "GET"]);
+  expect(h.loaded()).toBe(1);
+});
+
+test("large APIB multi-image references upload directly to the provider before a single generation", async () => {
+  const sourceAssets = sources.map(source => ({ ...source, bytes: Buffer.alloc(7 * 1024 * 1024, 1) }));
+  const h = harness({ origin: "", sourceAssets });
+  await expect(h.dispatch({ ...providerTask(), base_url: "https://api.apib.ai/v1" })).rejects.toBeInstanceOf(ApiMartImageTaskPending);
+  expect(h.grants).toHaveLength(0);
+  expect(h.calls.filter(call => call.url.endsWith("/uploads/images"))).toHaveLength(3);
+  const submitted = h.calls.filter(call => call.url.endsWith("/images/generations"));
+  expect(submitted).toHaveLength(1);
+  expect(submitted[0]?.payload?.image_urls).toEqual([1, 2, 3].map(i => `https://provider.invalid/upload-${i}.png`));
 });
 
 test("Qwen sends owned reference bytes in order and polls the original task without a public image grant", async () => {

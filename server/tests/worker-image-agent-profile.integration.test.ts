@@ -2,7 +2,7 @@ import { recraftProviderId } from "../../shared/recraft-tools";
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import ts from "typescript";
-import { ApiMartImageQueryRetryable, ApiMartImageTaskPending, preflightApiMartImageRequest, stepApiMartImageTask, type ApiMartImageTaskInput } from "../src/apimart-image";
+import { acceptsInlineEditReferences, ApiMartImageQueryRetryable, ApiMartImageTaskPending, preflightApiMartImageRequest, stepApiMartImageTask, type ApiMartImageTaskInput } from "../src/apimart-image";
 import { assertImageEditMaskSupport, prepareImageEditInput } from "../src/image-edit-input";
 import { imageAgentProviderPrompt, type ImageAgentProfile } from "../src/image-agent-profile";
 import { postgresPromptRecipeStore } from "../src/prompt-recipe-postgres";
@@ -111,7 +111,7 @@ integration("production Worker exact image-agent prompt boundary over isolated P
             config: { PROVIDER_ENCRYPTION_KEY: "fixture-encryption-only", PROVIDER_IMAGE_PUBLIC_ORIGIN: ownedOrigin },
             cache, storage,
             decryptSecret: (value: string) => { expect(value).toBe("fixture-encrypted-only"); return '{"apiKey":"fixture-key-only"}'; },
-            assertImageEditMaskSupport, prepareImageEditInput, preflightApiMartImageRequest,
+            assertImageEditMaskSupport, prepareImageEditInput, acceptsInlineEditReferences, preflightApiMartImageRequest,
             ApiMartImageTaskPending, ApiMartImageQueryRetryable,
             VideoSubmissionClaimLost: class extends Error {},
             loadSourceAssets: async (urls: string[]) => {

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import ts from "typescript";
 import { assertImageEditMaskSupport, prepareImageEditInput } from "../src/image-edit-input";
-import { ApiMartImageQueryRetryable, ApiMartImageTaskPending, preflightApiMartImageRequest } from "../src/apimart-image";
+import { acceptsInlineEditReferences, ApiMartImageQueryRetryable, ApiMartImageTaskPending, preflightApiMartImageRequest } from "../src/apimart-image";
 import { validateQuickImageSource } from "../src/image-result-processing";
 import { prepareQuickImageTask } from "../src/quick-image-tools";
 
@@ -23,7 +23,7 @@ function harness(claim = true, failQuery?: () => unknown, sourceAssets: Array<{ 
   let downloaded = 0;
   const deadline = new Date(Date.now() + 15 * 60_000).toISOString();
   const dependencies = {
-    loadSourceAssets: async () => { loaded++; return sourceAssets; }, prepareImageEditInput, validateQuickImageSource, preflightApiMartImageRequest,
+    loadSourceAssets: async () => { loaded++; return sourceAssets; }, prepareImageEditInput, validateQuickImageSource, acceptsInlineEditReferences, preflightApiMartImageRequest,
     config: { PROVIDER_IMAGE_PUBLIC_ORIGIN: "https://owned.example" }, cache: {}, storage: {},
     ProviderImageAccess: class { async issue(input: { source: { assetId: string } }) { return `https://owned.example/api/provider-images/${input.source.assetId}/image`; } },
     db: { query: async (sql: string, values: unknown[]) => { statements.push({ sql, values }); return { rows: claim ? [{ id: "image-task", poll_deadline_at: deadline }] : [] }; } },

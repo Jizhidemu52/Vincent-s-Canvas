@@ -84,9 +84,11 @@ curl http://localhost:3000/api/health
 
 超级管理员在“板块 API 配置 → 导出配置快照”下载 `GET /api/admin/model-configuration/export` 的只读 JSON。快照含模型、板块绑定、模块开关、配方版本及供应商 HTTP(S) origin；不含密钥、URL 路径/查询、配方正文。导出为同一数据库快照、固定排序，可对比环境差异；它不是备份或可直接导入的配置包，也不包含未保存的页面编辑。
 
-### Flare 2.6 的 HTTP 参考图直链
+### 图片任务的参考图传输
 
-正式 API 与 Worker 同时设置 `PROVIDER_IMAGE_PUBLIC_ORIGIN=http://ai.in-choice.com.cn` 后，新的 APIMart `gpt-image-2.6-flare` 任务在未绑定后台 Provider 工作流时，会把本人已入库的参考原图映射成 `GET /api/provider-images/<随机路径>/image`，直接传给供应商，跳过这些参考图的供应商上传接口。该配置是网站 origin，不是 `S3_PUBLIC_ENDPOINT`；不需要签名、不要求 HTTPS，不更改私有 MinIO 权限或开放存储端口。首次 Compose 启动时 API/Worker 从同一 `.env` 读取；已有发布使用封存的 active Compose，不能只改 `.env`，须在受保护的部署中同步更新两个角色并准备对应回滚。空值关闭此入口并保留旧上传流程。单机演示服务不启用本能力。
+在 `https://api.apib.ai/v1` 的普通内置改图任务中，GPT Image 2.5 / 2.6 的 Flare、Sunburst 和 Nano Banana 2.1 将员工获准使用的参考图随生成请求以 Base64 发送。参考图、蒙版与标注原始字节合计超过 20 MiB 时，参考图先通过服务商上传接口传输。两种方式都保留参考图原始字节与顺序。已有上游任务号时只查原任务。试款、模特取景及后台自定义工作流继续使用各自的参考图流程。
+
+使用临时直链的任务需要 API 和 Worker 配置相同的 `PROVIDER_IMAGE_PUBLIC_ORIGIN`（例如 `http://ai.in-choice.com.cn`）。这是对外网站的 origin，与私有 MinIO 的地址独立。
 
 图片工作台、11 个创意场景、系列配方、画布图片节点／多步图片流程／批量改图，以及独立对话与画布助手的实际生图，均复用统一图片任务链；是否使用直链由该任务的真实协议和模型决定，不由页面名称决定。后台 Provider 工作流仍按模板传图，同名模型采用 OpenAI／custom 协议时也不切换；看图分析、反推提示词、视频音频和本地像素处理保持各自流程。有权读取的共享素材先按原字节建立当前员工私有副本，再进入任务；复制及缓存等待后重新核对源图读取权限，缺件修复只允许本人原件。
 

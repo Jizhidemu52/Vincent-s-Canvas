@@ -3,7 +3,7 @@ import { queryProviderTaskStatus } from "./provider-status-query";
 import { ProviderSubmissionRejected, isDefinitiveSubmissionRejection } from "./provider-submission-policy";
 import { apiMartPollIntervalMs } from "./apimart-poll-interval";
 import { apimartGpt26DefaultBackground, validateGpt26GifParameters } from "../../shared/gpt26-image-options";
-import { isPublicHttpUrl, normalizeApiMartImageUrl, uploadApiMartImage, validateApiMartGenerationImage } from "./apimart-upload";
+import { APIMART_IMAGE_MAX_BYTES, isPublicHttpUrl, normalizeApiMartImageUrl, uploadApiMartImage, validateApiMartGenerationImage } from "./apimart-upload";
 import { buildSeedream55Request, parseSeedream55Manifest, seedream55PollInterval, type Seedream55Manifest } from "./seedream55-image";
 import { QWEN_IMAGE_MAX_EDGE, QWEN_IMAGE_MIN_EDGE, QWEN_IMAGE_MODEL, QWEN_IMAGE_RATIOS, QWEN_IMAGE_REFERENCE_LIMIT, QWEN_IMAGE_REFERENCE_MAX_BYTES, QWEN_IMAGE_REFERENCE_MIMES } from "../../shared/qwen-image-options";
 
@@ -169,6 +169,10 @@ function buildImageRequest(input: ApiMartImageInput, encodeReferences: boolean):
 
 function isMarkImageModel(kind: ApiMartImageModel): kind is MarkImageModel {
   return MARK_IMAGE_MODELS.has(kind);
+}
+
+export function acceptsInlineEditReferences(modelId: string, baseUrl: string) {
+  return MARK_IMAGE_MODELS.has(modelId) && /^https:\/\/api\.apib\.ai\/v1\/?$/.test(baseUrl);
 }
 
 function isMaiImageModel(kind: ApiMartImageModel) {
@@ -507,6 +511,7 @@ export class ApiMartImageQueryRetryable extends Error {
 }
 
 export type ApiMartImageTaskInput = ApiMartImageInput & {
+  inlineOwnedReferences?: boolean;
   baseUrl: string;
   apiKey: string;
   /** Stable local task UUID; Grok requires it before a new paid submission. */
@@ -559,10 +564,15 @@ export async function stepApiMartImageTask(input: ApiMartImageTaskInput, runtime
       headers["idempotency-key"] = input.submissionKey;
     }
     // Validate ALL parameters and local reference bytes before the first upload.
-    const uploadsReferences = isMarkImageModel(kind) || isMaiImageModel(kind) || kind === "midjourney-blend" || kind === "grok-imagine-image-2.0";
-    const sources = imageReferences(input).map(reference => uploadsReferences && typeof reference === 'string' && reference.startsWith('data:') ? decodeGenerationReference(reference) : reference);
+    const references = imageReferences(input);
+    const inline = input.inlineOwnedReferences && acceptsInlineEditReferences(kind, baseUrl)
+      && references.length > 0 && references.every(ref => typeof ref !== "string")
+      && references.reduce((sum, ref) => sum + ref.bytes.byteLength,
+        (input.maskImage?.bytes.byteLength ?? 0) + (input.markupImage?.bytes.byteLength ?? 0)) <= APIMART_IMAGE_MAX_BYTES;
+    const uploadsReferences = (isMarkImageModel(kind) && !inline) || isMaiImageModel(kind) || kind === "midjourney-blend" || kind === "grok-imagine-image-2.0";
+    const sources = references.map(reference => uploadsReferences && typeof reference === 'string' && reference.startsWith('data:') ? decodeGenerationReference(reference) : reference);
     const preparedInput = { ...input, sourceImages: sources };
-    const request = isMarkImageModel(kind) ? buildMarkImageRequest(preparedInput, kind, true, false)
+    const request = isMarkImageModel(kind) ? buildMarkImageRequest(preparedInput, kind, true, Boolean(inline))
       : isMaiImageModel(kind) ? buildMaiImageRequest(preparedInput, true, false)
       : kind === "grok-imagine-image-2.0" ? buildGrokImageRequest(preparedInput, true, false) : buildImageRequest(preparedInput, !uploadsReferences);
     if (uploadsReferences && sources.length) {
@@ -765,6 +775,7 @@ function readFailureMessage(value: unknown) {
 }
 
 function redactProviderCredential(value: string, apiKey: string) {
+  value = value.replace(/data:image\/[\w.+-]+;base64,[a-z0-9+/=]*/gi, "[image]");
   // Redact before truncation so a secret crossing the length boundary cannot leak a prefix.
   const variants = [...new Set([apiKey, encodeURIComponent(apiKey), JSON.stringify(apiKey).slice(1, -1)])]
     .filter(Boolean).sort((left, right) => right.length - left.length);

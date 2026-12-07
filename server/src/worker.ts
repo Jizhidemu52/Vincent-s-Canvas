@@ -35,7 +35,7 @@ import {
 } from "./media-runtime";
 import { recordAssetEvent } from "./asset-events";
 import { classifyDesignDirection } from "./design-direction";
-import { ApiMartImageProviderFailure, ApiMartImageQueryRetryable, ApiMartImageTaskPending, preflightApiMartImageRequest, stepApiMartImageTask } from "./apimart-image";
+import { acceptsInlineEditReferences, ApiMartImageProviderFailure, ApiMartImageQueryRetryable, ApiMartImageTaskPending, preflightApiMartImageRequest, stepApiMartImageTask } from "./apimart-image";
 import { videoSourceMetadata, type ProviderVideoSource } from "./video-models";
 import { probeMediaBytes, probeMediaStream } from "./media-probe";
 import { disposeProviderResults, downloadVideoResult, type ProviderResult } from "./media-result-file";
@@ -591,6 +591,7 @@ async function executeApiMartImage(
   }) : { references: sourceAssets };
   if (!task.upstream_task_id && !task.upstream_submission_started_at && task.parameters.quickImageAction) await validateQuickImageSource(editInput.references[0], task.parameters);
   let sourceImages: Array<SourceAsset | string> = hot??editInput.references;
+  let inlineOwnedReferences = false;
   if (!task.upstream_task_id && !task.upstream_submission_started_at && editInput.references.length) {
     // Validate the owned bytes before replacing them with URLs: URL-only adapter
     // validation cannot enforce each model's size, MIME or combined-byte limits.
@@ -616,6 +617,9 @@ async function executeApiMartImage(
       const ref=tryoutReferenceService(db,config),provider={providerId:task.provider_id,baseUrl:task.base_url!,apiKey:credentials.apiKey||""};
       sourceImages=[];
       for(const image of editInput.references)sourceImages.push(await ref({ownerId:task.user_id,taskId:task.id,tier:"hd",provider,sha256:createHash("sha256").update(image.bytes).digest("hex"),read:async()=>image}));
+    } else if (acceptsInlineEditReferences(task.model_id!, task.base_url!)) {
+      if (editInput.references.some(source => !source.assetId || source.publicCacheOwner)) throw new Error("改图需要本人已授权的原始素材，尚未提交生成");
+      inlineOwnedReferences = true;
     } else if (task.model_id !== "qwen-image-3.0") {
       if (!config.PROVIDER_IMAGE_PUBLIC_ORIGIN) throw Object.assign(
         new Error("服务端未配置参考图访问域名；尚未上传到供应商或提交生成，请联系管理员配置 PROVIDER_IMAGE_PUBLIC_ORIGIN"),
@@ -640,6 +644,7 @@ async function executeApiMartImage(
     prompt: providerPrompt,
     parameters: task.parameters,
     sourceImages,
+    inlineOwnedReferences,
     ...(editInput.mask ? { maskImage: editInput.mask } : {}),
     ...(editInput.markup ? { markupImage: editInput.markup } : {}),
     upstreamTaskId: task.upstream_task_id,

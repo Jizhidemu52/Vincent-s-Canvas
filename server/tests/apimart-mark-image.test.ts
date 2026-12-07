@@ -30,6 +30,12 @@ async function reflectedProviderFailure(phase: string, message: string, apiKey =
 }
 
 describe("Mark APIMart image contracts", () => {
+  test.each(["submission", "status-http", "terminal"])("redacts an echoed inline image from %s diagnostics", async phase => {
+    const error = await reflectedProviderFailure(phase, `Invalid input: ${reference} at index 0`);
+    expect(error.message).toContain("Invalid input: [image] at index 0");
+    expect(error.message).not.toContain("AQID");
+  });
+
   test.each(["submission", "status-http", "terminal"])("provider errors redact the known credential before worker persistence: %s", async (phase) => {
     const apiKey = "fixture-secret/+\"";
     const upstreamMessage = `quota denied: ${apiKey}, encoded=${encodeURIComponent(apiKey)}, json=${JSON.stringify(apiKey).slice(1, -1)}`;
