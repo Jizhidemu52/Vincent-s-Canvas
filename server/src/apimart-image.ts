@@ -171,8 +171,11 @@ function isMarkImageModel(kind: ApiMartImageModel): kind is MarkImageModel {
   return MARK_IMAGE_MODELS.has(kind);
 }
 
-export function acceptsInlineEditReferences(modelId: string, baseUrl: string) {
-  return MARK_IMAGE_MODELS.has(modelId) && /^https:\/\/api\.apib\.ai\/v1\/?$/.test(baseUrl);
+const INLINE_EDIT_MODELS = new Set([...MARK_IMAGE_MODELS, "gpt-image-2", "mai-image-2.6-flash", "mai-image-2.7-flash", "midjourney-blend", QWEN_IMAGE_MODEL, "seedream-5-5"]);
+
+export function acceptsInlineEditReferences(modelId: string, baseUrl: string, sources: readonly ApiMartImageBytes[] = []) {
+  if ((modelId === "seedream-5-5" || modelId === "gpt-image-2") && sources.reduce((sum, image) => sum + image.bytes.byteLength, 0) > APIMART_IMAGE_MAX_BYTES) return false;
+  return INLINE_EDIT_MODELS.has(modelId) && /^https:\/\/api\.apib\.ai\/v1\/?$/.test(baseUrl);
 }
 
 function isMaiImageModel(kind: ApiMartImageModel) {
@@ -565,15 +568,15 @@ export async function stepApiMartImageTask(input: ApiMartImageTaskInput, runtime
     }
     // Validate ALL parameters and local reference bytes before the first upload.
     const references = imageReferences(input);
-    const inline = input.inlineOwnedReferences && acceptsInlineEditReferences(kind, baseUrl)
+    const inline = input.inlineOwnedReferences && acceptsInlineEditReferences(input.modelId, baseUrl)
       && references.length > 0 && references.every(ref => typeof ref !== "string")
       && references.reduce((sum, ref) => sum + ref.bytes.byteLength,
         (input.maskImage?.bytes.byteLength ?? 0) + (input.markupImage?.bytes.byteLength ?? 0)) <= APIMART_IMAGE_MAX_BYTES;
-    const uploadsReferences = (isMarkImageModel(kind) && !inline) || isMaiImageModel(kind) || kind === "midjourney-blend" || kind === "grok-imagine-image-2.0";
+    const uploadsReferences = !inline && (isMarkImageModel(kind) || isMaiImageModel(kind) || kind === "midjourney-blend" || kind === "grok-imagine-image-2.0");
     const sources = references.map(reference => uploadsReferences && typeof reference === 'string' && reference.startsWith('data:') ? decodeGenerationReference(reference) : reference);
     const preparedInput = { ...input, sourceImages: sources };
     const request = isMarkImageModel(kind) ? buildMarkImageRequest(preparedInput, kind, true, Boolean(inline))
-      : isMaiImageModel(kind) ? buildMaiImageRequest(preparedInput, true, false)
+      : isMaiImageModel(kind) ? buildMaiImageRequest(preparedInput, true, Boolean(inline))
       : kind === "grok-imagine-image-2.0" ? buildGrokImageRequest(preparedInput, true, false) : buildImageRequest(preparedInput, !uploadsReferences);
     if (uploadsReferences && sources.length) {
       request.payload.image_urls = await uploadApiMartImageReferences(sources, baseUrl, input.apiKey, runtime);

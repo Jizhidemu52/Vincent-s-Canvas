@@ -165,7 +165,7 @@ test("fresh Flare uses ordered HTTP references through the real provider adapter
   expect(h.downloads()).toBe(0);
 });
 
-test.each(["gpt-image-2.6-flare", "gpt-image-2.6-sunburst", "gemini-nano-banana-2.1", "gpt-image-2.5-flare", "gpt-image-2.5-sunburst"])("APIB %s submits owned originals inline and resumes without uploading or resubmitting", async model => {
+test.each(["gpt-image-2", "mai-image-2.6-flash", "mai-image-2.7-flash", "midjourney-blend", "qwen-image-3.0", "gpt-image-2.6-flare", "gpt-image-2.6-sunburst", "gemini-nano-banana-2.1", "gpt-image-2.5-flare", "gpt-image-2.5-sunburst"])("APIB %s submits owned originals inline and resumes without uploading or resubmitting", async model => {
   const h = harness({ origin: "" });
   const task = { ...providerTask(), base_url: "https://api.apib.ai/v1", model_id: model };
   await expect(h.dispatch(task)).rejects.toBeInstanceOf(ApiMartImageTaskPending);
@@ -253,11 +253,11 @@ test("conversation receipt recovery only polls the original task and never rerea
 test.each(["image", "image-edit", "canvas-image", "canvas-batch", "creative-text-to-style"])("ordinary Seedream %s submits once using ten owned originals and checkpoints its result before downloading", async toolKey => {
   const ten = Array.from({ length: 10 }, (_, index) => ({ ...sources[0]!, assetId: `10000000-0000-4000-8000-${String(index).padStart(12, "0")}` }));
   const h = harness({ sourceAssets: ten });
-  const task = { ...providerTask(), tool_key: toolKey, model_id: "seedream-5-5", parameters: { tool: toolKey, size: "1K", n: 1, count: 1 }, source_urls: ten.map(source => `/api/assets/${source.assetId}/content`) };
+  const task = { ...providerTask(), base_url: "https://api.apib.ai/v1", tool_key: toolKey, model_id: "seedream-5-5", parameters: { tool: toolKey, size: "1K", n: 1, count: 1 }, source_urls: ten.map(source => `/api/assets/${source.assetId}/content`) };
   await expect(h.dispatch(task)).rejects.toBeInstanceOf(ApiMartImageTaskPending);
   expect(h.calls).toHaveLength(1); expect(h.calls[0]!.payload).toMatchObject({ model: "seedream-5-5", size: "1K", n: 1 });
   expect(h.calls[0]!.payload).not.toHaveProperty("tool"); expect(h.calls[0]!.payload).not.toHaveProperty("count");
-  expect(h.calls[0]!.payload!.image_urls).toHaveLength(10); expect(h.grants).toHaveLength(10);
+  expect(h.calls[0]!.payload!.image_urls).toEqual(ten.map(image => `data:image/png;base64,${image.bytes.toString("base64")}`)); expect(h.grants).toHaveLength(0);
   task.poll_deadline_at = new Date(Date.now() + 60_000).toISOString();
   expect(await h.dispatch(task)).toEqual([]);
   expect(h.calls.map(call => call.method)).toEqual(["POST", "GET"]);

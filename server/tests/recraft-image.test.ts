@@ -23,10 +23,9 @@ test("vectorize submits exactly one Pro request and preserves SVG bytes", async 
     const submit = async (url: string | URL, init: RequestInit) => {
       expect(String(url)).toBe("https://external.api.recraft.ai/v1/images/vectorize");
       expect(init.method).toBe("POST");
-      const body = init.body as FormData;
-      expect(body.get("version")).toBe("v1_pro");
-      expect(body.get("response_format")).toBe("url");
-      expect(Buffer.from(await (body.get("file") as File).arrayBuffer())).toEqual(source.bytes);
+      expect(JSON.parse(String(init.body))).toEqual({
+        version: "v1_pro", response_format: "url", image_url: `data:image/png;base64,${source.bytes.toString("base64")}`,
+      });
       stages.push("submit");
       return Response.json({ image });
     };
@@ -39,13 +38,13 @@ test("vectorize submits exactly one Pro request and preserves SVG bytes", async 
   } finally { fetchMock.mockRestore(); }
 });
 
-test.each(["remove-background", "hd-upscale", "vectorize"] as const)("sends only the scoped input URL for %s", async (action) => {
-  const providerImageUrl = "https://company.example/api/provider-images/scoped/image";
+test.each(["remove-background", "hd-upscale", "vectorize"] as const)("sends the validated original inline for %s", async (action) => {
+  const expectedImage = `data:image/png;base64,${source.bytes.toString("base64")}`;
   let calls = 0;
-  await expect(runRecraftImage(action, { ...source, providerImageUrl }, async () => {}, "fixture", undefined, async (_url, init) => {
+  await expect(runRecraftImage(action, source, async () => {}, "fixture", undefined, async (_url, init) => {
     calls++;
     expect(new Headers(init.headers).get("content-type")).toBe("application/json");
-    expect(JSON.parse(String(init.body))).toEqual({ image_url: providerImageUrl, response_format: "url",
+    expect(JSON.parse(String(init.body))).toEqual({ image_url: expectedImage, response_format: "url",
       ...(action === "vectorize" ? { version: "v1_pro" } : { image_format: "png" }) });
     return new Response(null, { status: 429 });
   })).rejects.toThrow("HTTP 429");

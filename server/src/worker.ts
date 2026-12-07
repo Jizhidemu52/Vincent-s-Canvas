@@ -398,12 +398,7 @@ async function executeProvider(task: WorkRow, timing: GenerationTiming) {
     const token = task.encrypted_credentials && config.PROVIDER_ENCRYPTION_KEY
       ? (JSON.parse(decryptSecret(task.encrypted_credentials, config.PROVIDER_ENCRYPTION_KEY)) as { apiKey?: string }).apiKey
       : undefined;
-    const origin = config.PROVIDER_IMAGE_PUBLIC_ORIGIN;
-    const providerImageUrl = origin && (origin.startsWith("https://") || config.RECRAFT_ALLOW_HTTP_INPUT_URL === "true") && source.assetId
-      ? await new ProviderImageAccess(db, cache, storage, origin).issue({
-        taskId: task.id, userId: task.user_id, executionToken: task.execution_token, source: { ...source, assetId: source.assetId },
-      }) : undefined;
-    return [await runRecraftImage(action, { ...source, providerImageUrl }, () => claimProviderSubmission(task), token, async image => {
+    return [await runRecraftImage(action, source, () => claimProviderSubmission(task), token, async image => {
       const receipt = { kind: "recraft-image" as const, version: 1 as const, sealed: encryptSecret(JSON.stringify({ binding, image }), key) };
       const saved = await db.query(`UPDATE tasks SET upstream_task_id=$1,upstream_result_document=$2::jsonb,updated_at=now()
         WHERE id=$3 AND user_id=$4 AND execution_token=$5 AND status='processing' AND lease_expires_at>now()
@@ -617,7 +612,7 @@ async function executeApiMartImage(
       const ref=tryoutReferenceService(db,config),provider={providerId:task.provider_id,baseUrl:task.base_url!,apiKey:credentials.apiKey||""};
       sourceImages=[];
       for(const image of editInput.references)sourceImages.push(await ref({ownerId:task.user_id,taskId:task.id,tier:"hd",provider,sha256:createHash("sha256").update(image.bytes).digest("hex"),read:async()=>image}));
-    } else if (acceptsInlineEditReferences(task.model_id!, task.base_url!)) {
+    } else if (acceptsInlineEditReferences(task.model_id!, task.base_url!, editInput.references)) {
       if (editInput.references.some(source => !source.assetId || source.publicCacheOwner)) throw new Error("改图需要本人已授权的原始素材，尚未提交生成");
       inlineOwnedReferences = true;
     } else if (task.model_id !== "qwen-image-3.0") {

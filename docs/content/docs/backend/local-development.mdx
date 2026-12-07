@@ -86,7 +86,7 @@ curl http://localhost:3000/api/health
 
 ### 图片任务的参考图传输
 
-在 `https://api.apib.ai/v1` 的普通内置改图任务中，GPT Image 2.5 / 2.6 的 Flare、Sunburst 和 Nano Banana 2.1 将员工获准使用的参考图随生成请求以 Base64 发送。参考图、蒙版与标注原始字节合计超过 20 MiB 时，参考图先通过服务商上传接口传输。两种方式都保留参考图原始字节与顺序。已有上游任务号时只查原任务。试款、模特取景及后台自定义工作流继续使用各自的参考图流程。
+在 `https://api.apib.ai/v1` 的普通内置图片任务中，GPT Image 2、2.5/2.6 Flare 与 Sunburst、Nano Banana 2.1、MAI 2.6/2.7 Flash、MJ Blend、Qwen Image 3.0 和 Seedream 5.5 使用已授权原件发送 Base64 参考图，保留原始字节及顺序。原本支持服务商上传的模型在参考图、蒙版与标注合计超过 20 MiB 时沿用服务商上传。GPT Image 2 和 Seedream 单次参考图合计超过 20 MiB 时沿用原有限时链接以控制 Worker 内存。试款、模特取景及自定义工作流沿用各自的传图流程。收到任务号后只查询原任务。
 
 使用临时直链的任务需要 API 和 Worker 配置相同的 `PROVIDER_IMAGE_PUBLIC_ORIGIN`（例如 `http://ai.in-choice.com.cn`）。这是对外网站的 origin，与私有 MinIO 的地址独立。
 
@@ -133,7 +133,7 @@ API、Worker 和本机演示服务仍运行于 Bun；对话及已接入的图片
 
 代理转发 HTTPS 模型请求时，`CONNECT` 只建立到目标地址的隧道，不携带模型业务 API Key、`Authorization` 或请求体；如代理 URL 自带凭据，只用于代理认证。目标 TLS 证书和身份验证通过后才发送模型业务 POST。只有允许的初始 TLS 证书错误、`ECONNRESET` 或10秒建连期限到达，且原生发送门确认模型业务 HTTP 请求尚未发送时，才允许重连一次。模型业务 HTTP 已发出或阶段未知的超时、响应解析或下载失败均不重放生成提交；不要关闭证书校验。
 
-去背景、高清放大和矢量化共用 `PROVIDER_IMAGE_PUBLIC_ORIGIN`。配置 HTTPS 后使用任务绑定的限时原图链接。仅当管理员明确接受 HTTP 传输时设置 `RECRAFT_ALLOW_HTTP_INPUT_URL=true`。没有可用的取图域名时继续上传原图。服务商提交状态不明时保留原任务待核查。
+去背景、高清放大和矢量化在 Worker 内校验员工原图，将原始字节编码为 Base64 Data URL 随请求发送。收到服务商回执后先加密保存，再下载原结果。提交状态不明时保留原任务待核查。
 
 常规模型提交沿用 Node/OpenSSL 默认握手。对于 Recraft 官方 API，OpenSSL 3.5 及更新版本的首次连接只预发送 X25519 密钥份额，并声明支持混合组。允许的提交前重连使用运行时默认握手。本机单变量实测中，延后设置会让目标端请求 HelloRetryRequest，并在第二次 ClientHello 后间歇性停滞；默认握手在相同条件下完成。该修正不定位具体代理或目标边缘设备，也不承诺消除所有网络故障；证书验证、TLS 版本、禁重协商、10秒连接上限及业务请求单次发送门均不变。分组语义见 [OpenSSL 分组文档](https://docs.openssl.org/3.5/man3/SSL_CTX_set1_curves/)。
 
