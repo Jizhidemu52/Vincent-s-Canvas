@@ -153,12 +153,18 @@ try {
   if (Object.keys(input.headers).some((name) => name.toLowerCase() === "expect")) throw new Error("Expect header is not supported for provider submissions");
   const body = Buffer.from(input.body, "base64");
   let response;
-  for (let attempts = 1; attempts <= 2; attempts++) {
+  const endpoint = new URL(input.url);
+  const recoverImageConnection = input.method === "POST" && endpoint.origin === "https://api.apib.ai" && endpoint.pathname === "/v1/images/generations";
+  for (let attempts = 1; ; attempts++) {
     try {
       response = await requestOnce(input, body, attempts);
       break;
     } catch (error) {
-      if (attempts !== 1 || error?.phase !== "initial_tls" || !initialHandshakeRetryCodes.has(error?.code)) throw error;
+      if (error?.phase !== "initial_tls") throw error;
+      if (attempts === 1 && initialHandshakeRetryCodes.has(error.code)) continue;
+      if (!recoverImageConnection || attempts !== 2 || !connectionAttempts.every(item => item.code === "PROVIDER_CONNECT_TIMEOUT")) throw error;
+      await new Promise(resolve => setTimeout(resolve, Math.round(input.connectTimeoutMs * (0.1 + Math.random() * 0.2))));
+      input.connectTimeoutMs *= 2.5;
     }
   }
   if (!response) throw new Error("Provider returned no HTTP response");

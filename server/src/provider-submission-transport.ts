@@ -27,10 +27,10 @@ export function readProviderSubmissionDiagnostics(error: unknown): ProviderSubmi
       const record = error as Record<string, unknown>;
       if (validCode(record.code) && typeof record.phase === "string" && ["initial_tls", "http_started", "response", "preflight"].includes(record.phase)) {
         const result: ProviderSubmissionDiagnostics = { code: record.code, phase: record.phase as ProviderSubmissionDiagnostics["phase"] };
-        if (record.attempts === 1 || record.attempts === 2) result.attempts = record.attempts;
+        if (record.attempts === 1 || record.attempts === 2 || record.attempts === 3) result.attempts = record.attempts;
         const connections: ProviderConnectionAttempt[] = [];
-        if (Array.isArray(record.connectionAttempts)) for (const item of record.connectionAttempts.slice(0, 2)) {
-          if (!item || typeof item !== "object" || (item.attempt !== 1 && item.attempt !== 2)
+        if (Array.isArray(record.connectionAttempts)) for (const item of record.connectionAttempts.slice(0, result.attempts ?? 2)) {
+          if (!item || typeof item !== "object" || (item.attempt !== 1 && item.attempt !== 2 && !(item.attempt === 3 && result.attempts === 3))
             || (item.phase !== "initial_tls" && item.phase !== "http_started") || !validDuration(item.elapsedMs)) continue;
           connections.push({
             attempt: item.attempt, phase: item.phase, elapsedMs: item.elapsedMs,
@@ -81,8 +81,6 @@ export async function fetchProviderSubmission(url: string | URL, init: RequestIn
   const node = Bun.which("node");
   if (!node) throw new Error("Native Node.js is required for safe HTTPS provider submissions");
 
-  // Request serializes multipart exactly once; the same immutable bytes are
-  // used by the initial attempt and the sole eligible pre-HTTP TLS retry.
   headers.delete("transfer-encoding");
   headers.set("accept-encoding", "identity");
   const request = new Request(address, { ...init, headers, redirect: "error" });
@@ -96,7 +94,7 @@ export async function fetchProviderSubmission(url: string | URL, init: RequestIn
   const exited = child.exited;
   if (timingTaskId && child.stderr instanceof ReadableStream) void new Response(child.stderr).text().then(async output => {
     const stages = output.split("\n").flatMap(line => {
-      const match = /^([12]) (connect|upload|flushed|response|received) (\d{1,9})$/.exec(line);
+      const match = /^([123]) (connect|upload|flushed|response|received) (\d{1,9})$/.exec(line);
       return match ? [{ attempt: Number(match[1]), stage: match[2], elapsedMs: Number(match[3]) }] : [];
     });
     const exitCode = await exited;

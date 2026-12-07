@@ -21,7 +21,7 @@ beforeAll(async () => {
   for (const key of proxyKeys) delete process.env[key];
   fixtureDirectory = await mkdtemp(join(tmpdir(), "provider-transport-test-"));
   const openssl = Bun.which("openssl") || "C:/Program Files/Git/usr/bin/openssl.exe";
-  const generated = Bun.spawn([openssl, "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1", "-keyout", join(fixtureDirectory, "key.pem"), "-out", join(fixtureDirectory, "cert.pem")], { stdout: "ignore", stderr: "pipe" });
+  const generated = Bun.spawn([openssl, "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1,DNS:api.apib.ai", "-keyout", join(fixtureDirectory, "key.pem"), "-out", join(fixtureDirectory, "cert.pem")], { stdout: "ignore", stderr: "pipe" });
   if (await generated.exited !== 0) throw new Error(`Test certificate generation failed: ${await new Response(generated.stderr).text()}`);
   certificate = await readFile(join(fixtureDirectory, "cert.pem"), "utf8");
   privateKey = await readFile(join(fixtureDirectory, "key.pem"), "utf8");
@@ -98,7 +98,7 @@ async function runConnectionDeadlineFixture(mode: string, connectTimeoutMs?: unk
         receivedBodyBytes += bytes.length;
         receivedBodySha256 = createHash('sha256').update(bytes).digest('hex');
         setTimeout(() => {
-        if (config.mode === 'slow-close') { request.socket.destroy(); return; }
+        if (config.mode === 'slow-close' || config.mode === 'proxy-image-post-close') { request.socket.destroy(); return; }
         response.writeHead(200, { 'content-type': 'text/plain' });
         response.write('slow ');
         setTimeout(() => response.end('response'), 300);
@@ -197,7 +197,7 @@ async function runConnectionDeadlineFixture(mode: string, connectTimeoutMs?: unk
     });
     if (isProxy) front.on('connect', (_request, socket, head) => {
       counts.connects++;
-      if (config.mode === 'proxy-recover' && counts.connects > 1) pipeToBackend(socket, true, head);
+      if (config.mode === 'proxy-image-post-close' || (config.mode === 'proxy-image-recover' && counts.connects === 3) || (config.mode === 'proxy-recover' && counts.connects > 1)) pipeToBackend(socket, true, head);
       else {
         if (config.mode === 'proxy-tls-blackhole') socket.write('HTTP/1.1 200 Connection Established\\r\\n\\r\\n');
         socket.resume(); // CONNECT or target TLS remains pending.
@@ -224,6 +224,7 @@ async function runConnectionDeadlineFixture(mode: string, connectTimeoutMs?: unk
     if (config.mode === 'large-body') for (let index = 0; index < requestBody.length; index++) requestBody[index] = index % 251;
     const input = { url: 'https://127.0.0.1:' + (isProxy ? backendPort : frontPort) + '/submit', method: 'POST', headers: { authorization: 'Bearer fixture-model-key' }, body: requestBody.toString('base64') };
     if (Object.hasOwn(config, 'connectTimeoutMs')) input.connectTimeoutMs = config.connectTimeoutMs;
+    if (config.mode.startsWith('proxy-image-')) input.url = 'https://api.apib.ai/v1/images/generations';
     const child = spawn(process.execPath, [fileURLToPath(config.worker)], { env, stdio: ['pipe','pipe','ignore'] });
     let output = '', finished = true;
     child.stdout.on('data', chunk => output += chunk);
@@ -307,6 +308,27 @@ describe("provider submission transport", () => {
       expect(JSON.stringify(attempts)).not.toMatch(/127\.0\.0\.1|fixture-user|fixture-secret|fixture-model-key|private paid job|https?:/);
     });
   }
+
+  test("APIB image submission recovers from two stalled handshakes and sends one POST", async () => {
+    const result = await runConnectionDeadlineFixture("proxy-image-recover", 200);
+    expect(result.connects).toBe(3);
+    expect(result.head?.status).toBe(200);
+    expect(result.posts).toBe(1);
+  });
+
+  test("APIB image submission never replays a POST if the response is lost", async () => {
+    const result = await runConnectionDeadlineFixture("proxy-image-post-close", 200);
+    expect(result.head?.error?.phase).toBe("http_started");
+    expect(result.connects).toBe(1);
+    expect(result.posts).toBe(1);
+  });
+
+  test("APIB image submission stops after three pre-send timeouts without sending HTTP", async () => {
+    const result = await runConnectionDeadlineFixture("proxy-image-blackhole", 150);
+    expect(result.head?.error).toMatchObject({ phase: "initial_tls", code: "PROVIDER_CONNECT_TIMEOUT", attempts: 3 });
+    expect(result.connects).toBe(3);
+    expect(result.posts).toBe(0);
+  });
 
   for (const mode of ["recover", "proxy-recover", "late-tls"]) {
     test(`pre-HTTP deadline permits only one safe reconnect for ${mode} and is cleared before a slow paid response`, async () => {
