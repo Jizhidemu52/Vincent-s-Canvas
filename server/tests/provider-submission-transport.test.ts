@@ -812,7 +812,15 @@ describe("APIMart paid submission pool", () => {
   test("pool process loss distinguishes dispatched and locally queued jobs without replay",async()=>{
     const saved=process.env.PROVIDER_SUBMISSION_POOL_MAX_SOCKETS;process.env.PROVIDER_SUBMISSION_POOL_MAX_SOCKETS="1";
     const f=await fixture();let pid=0;
-    const monitor=spyOn(console,"info").mockImplementation(line=>{const event=JSON.parse(String(line));if(event.action==="spawn")pid=event.pid;});
+    const interruptedPhases: string[] = [];
+    const monitor = spyOn(console, "info").mockImplementation(line => {
+      const event = JSON.parse(String(line));
+      if (event.action === "spawn") pid = event.pid;
+      if (event.event === "provider.pool.result" && event.code === "PROVIDER_POOL_EXITED") {
+        expect(event.operation).toBe("image_submission");
+        interruptedPhases.push(event.phase);
+      }
+    });
     const submit=(body:string)=>fetchProviderSubmission(f.url,{method:"POST",body},{pool:true}).catch(e=>e);
     try{
       await submit("warm");
@@ -824,6 +832,7 @@ describe("APIMart paid submission pool", () => {
       expect(pid).toBeGreaterThan(0);process.kill(pid,"SIGKILL");
       const [a,b]=await Promise.all([active,queued]);
       expect(a).toMatchObject({phase:"http_started",code:"PROVIDER_POOL_EXITED"});expect(b).toMatchObject({phase:"preflight",code:"PROVIDER_POOL_EXITED"});
+      expect(interruptedPhases.sort()).toEqual(["http_started", "preflight"]);
       expect(await (await submit("after")).json()).toMatchObject({posts:3});
     }finally{monitor.mockRestore();if(saved===undefined)delete process.env.PROVIDER_SUBMISSION_POOL_MAX_SOCKETS;else process.env.PROVIDER_SUBMISSION_POOL_MAX_SOCKETS=saved;await f.close();}
   });

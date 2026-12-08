@@ -37,10 +37,13 @@ describe("provider failure diagnostics", () => {
   });
 
   test("does not turn ordinary or unclassified network errors into a claimed transport phase", () => {
-    for (const value of [null, "failed", new Error("failed"), { code: "ECONNRESET" }, { code: "ECONNRESET", phase: "unknown" }, { code: "token=private", phase: "initial_tls" },
+    for (const value of [null, "failed", new Error("failed"), { code: "ECONNRESET" }, { code: "ECONNRESET", phase: "unrecognized" }, { code: "token=private", phase: "initial_tls" },
       { code: "ECONNRESET", phase: { toString: () => "initial_tls", credentials: "private-key" } }]) {
       expect(readDiagnostics(value)).toBeNull();
     }
+    expect(readDiagnostics({ code: "PROVIDER_POOL_EXITED", phase: "unknown" })).toEqual({
+      code: "PROVIDER_POOL_EXITED", phase: "unknown",
+    });
     const cycle: { cause?: unknown } = {};
     cycle.cause = cycle;
     expect(readDiagnostics(cycle)).toBeNull();

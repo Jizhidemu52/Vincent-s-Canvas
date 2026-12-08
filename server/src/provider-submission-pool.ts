@@ -7,6 +7,9 @@ import type { providerPoolConfig } from "./provider-pool-config";
 type Config = ReturnType<typeof providerPoolConfig>;
 type Job = {
     phase: string;
+    readonly taskId?: string;
+    readonly startedAt: number;
+    readonly operation: "reference_upload" | "image_submission";
     status?: number;
     headers?: [string, string][];
     chunks: Buffer[];
@@ -21,6 +24,17 @@ let failures: number[] = [],
     stoppedUntil = 0;
 const log = (event: string, data: object) =>
     console.info(JSON.stringify({ event: "provider.pool.lifecycle", action: event, ...data }));
+function logInterruptedResult(id: string, job: Job, code: string) {
+    console.info(JSON.stringify({
+        event: "provider.pool.result",
+        requestId: id,
+        taskId: job.taskId,
+        operation: job.operation,
+        phase: job.phase,
+        code,
+        totalMs: Date.now() - job.startedAt,
+    }));
+}
 function failure(code: string, phase: string) {
     const message =
         phase === "initial_tls" || phase === "preflight"
@@ -53,11 +67,19 @@ function start(node: string) {
             if (failures.length >= 5) {
                 stoppedUntil = now + 300000;
                 log("fallback", { durationMs: 300000 });
+                console.warn(JSON.stringify({
+                    event: "provider.pool.alert",
+                    code: "POOL_RESTART_THRESHOLD",
+                    count: failures.length,
+                    windowMs: 300000,
+                    durationMs: 300000,
+                }));
             }
         }
         for (const [id, job] of jobs) {
             jobs.delete(id);
             job.cleanup();
+            logInterruptedResult(id, job, "PROVIDER_POOL_EXITED");
             job.reject(failure("PROVIDER_POOL_EXITED", job.phase));
         }
         log("exit", { pid: child.pid, crashed });
@@ -128,6 +150,8 @@ export function submitPooled(
     signal?.throwIfAborted();
     const current = (pool ??= start(node));
     const id = randomUUID();
+    const operation = new URL(url).pathname.endsWith("/uploads/images") ? "reference_upload" : "image_submission";
+    const safeTaskId = taskId && /^[0-9a-f-]{36}$/i.test(taskId) ? taskId : undefined;
     return new Promise<Response>((resolve, reject) => {
         const cancel = () => {
             void current.send({ type: "cancel", id }).catch(() => current.child.kill());
@@ -139,6 +163,7 @@ export function submitPooled(
                 if (!job) return;
                 jobs.delete(id);
                 job.cleanup();
+                logInterruptedResult(id, job, "PROVIDER_POOL_DEADLINE");
                 reject(failure("PROVIDER_POOL_DEADLINE", job.phase));
             },
             Math.max(1, deadlineAt - Date.now()) + 1000,
@@ -147,12 +172,15 @@ export function submitPooled(
             clearTimeout(timer);
             signal?.removeEventListener("abort", cancel);
         };
-        jobs.set(id, { resolve, reject, phase: "preflight", chunks: [], bytes: 0, cleanup });
+        jobs.set(id, {
+            resolve, reject, phase: "preflight", taskId: safeTaskId, startedAt: Date.now(), operation, chunks: [], bytes: 0, cleanup,
+        });
         void current
             .send({
                 type: "submit",
                 id,
-                taskId: taskId && /^[0-9a-f-]{36}$/i.test(taskId) ? taskId : undefined,
+                taskId: safeTaskId,
+                operation,
                 url,
                 headers: Object.fromEntries(headers),
                 body: Buffer.from(bytes).toString("base64"),

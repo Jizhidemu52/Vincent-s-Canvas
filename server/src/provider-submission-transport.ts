@@ -13,7 +13,7 @@ export type ProviderConnectionAttempt = {
 
 export type ProviderSubmissionDiagnostics = {
   code: string;
-  phase: "initial_tls" | "http_started" | "response" | "preflight";
+  phase: "initial_tls" | "http_started" | "response" | "preflight" | "unknown";
   attempts?: number;
   connectionAttempts?: ProviderConnectionAttempt[];
 };
@@ -28,7 +28,7 @@ export function readProviderSubmissionDiagnostics(error: unknown): ProviderSubmi
   try {
     for (let depth = 0; depth < 4 && error && typeof error === "object"; depth++) {
       const record = error as Record<string, unknown>;
-      if (validCode(record.code) && typeof record.phase === "string" && ["initial_tls", "http_started", "response", "preflight"].includes(record.phase)) {
+      if (validCode(record.code) && typeof record.phase === "string" && ["initial_tls", "http_started", "response", "preflight", "unknown"].includes(record.phase)) {
         const result: ProviderSubmissionDiagnostics = { code: record.code, phase: record.phase as ProviderSubmissionDiagnostics["phase"] };
         if (typeof record.attempts === "number" && Number.isInteger(record.attempts) && record.attempts >= 1 && record.attempts <= 4) result.attempts = record.attempts;
         const connections: ProviderConnectionAttempt[] = [];

@@ -226,6 +226,7 @@ async function run(job) {
                     job.signal.throwIfAborted();
                 }
                 const response = await request(job, group, body, attempt);
+                const responseHeadersMs = Date.now() - started;
                 log("request", { requestId: id, taskId: job.taskId, ...job.history.at(-1), queueMs });
                 breaker(group, id, probe);
                 if ([301, 302, 303, 307, 308].includes(response.statusCode)) {
@@ -264,8 +265,10 @@ async function run(job) {
                 log("result", {
                     requestId: id,
                     taskId: job.taskId,
+                    operation: job.operation,
                     status: response.statusCode,
                     totalMs: Date.now() - started,
+                    responseHeadersMs,
                     attempts: attempt,
                     reused: job.history.at(-1)?.reused,
                     queueMs,
@@ -300,16 +303,19 @@ async function run(job) {
     } catch (e) {
         if (job.phase === "http_started" || job.phase === "response") bucket().unknown++;
         else if (e.phase === "initial_tls" && retryableConnect.has(e.code)) bucket().handshakeFailures++;
+        const code = typeof e.code === "string" && /^[A-Z][A-Z0-9_]{0,63}$/.test(e.code)
+            ? e.code : "PROVIDER_TRANSPORT_ERROR";
+        const phase = job.phase === "response" || job.phase === "http_started"
+            ? job.phase : (e.phase ?? "initial_tls");
+        log("result", {
+            requestId: id, taskId: job.taskId, operation: job.operation, code, phase,
+            attempts: job.history.length, totalMs: Date.now() - started,
+        });
         await send({
             type: "error",
             id,
-            code: e.code && typeof e.code === "string" ? e.code : "PROVIDER_TRANSPORT_ERROR",
-            phase:
-                job.phase === "response"
-                    ? "response"
-                    : job.phase === "http_started"
-                      ? "http_started"
-                      : (e.phase ?? "initial_tls"),
+            code,
+            phase,
             attempts: job.history.length,
             connectionAttempts: job.history,
         });
