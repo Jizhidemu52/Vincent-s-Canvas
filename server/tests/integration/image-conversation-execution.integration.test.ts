@@ -13,6 +13,7 @@ import { prepareConversationImage, resolveConversationRestore } from "../../src/
 import { createImageConversation, submitImageConversationTurn } from "../../src/image-conversation-service";
 import { readConversation, type TurnRow } from "../../src/image-conversation-store";
 import type { ConversationExecution } from "../../src/image-conversation-worker";
+import { validateConversationTaskBinding, validateConversationTaskSources } from "../../src/image-conversation-task";
 import { withTransaction } from "../../src/db-transaction";
 import {
     createConversationPostgres as createIsolatedPostgres,
@@ -162,6 +163,17 @@ integration("conversation image execution uses frozen owned originals and config
         return result;
     }
 
+    test("oversized original is identified before a conversation image task enters the queue", async () => {
+        const current = await stage(edit);
+        await fixture.db.query("UPDATE assets SET byte_size=$2 WHERE id=$1", [current.assetId, Math.round(23.57 * 1048576)]);
+        const { prepareTaskEnqueue } = await import("../../src/tasks");
+        const attempt = await prepareTaskEnqueue(fixture.db, { userId:current.ownerId, departmentId:null, projectId:"reference-check",
+            requestId:randomUUID(), operationType:"inpaint", toolKey:"gpt-chat-image", modelConfigId:modelId,
+            prompt:"edit", priority:"normal", sourceUrls:[`/api/assets/${current.assetId}/content`] }).catch(error=>error);
+        expect(attempt.message).toContain("第 1 张参考图为 23.57 MiB，超过 20 MiB");
+        expect((await row("SELECT count(*)::int AS n FROM tasks WHERE user_id=$1",[current.ownerId])).n).toBe(0);
+    });
+
     test("new image freezes the server binding and one-output pricing without inheriting an unrelated active image", async () => {
         const current = await stage(),
             result = await prepared(current);
@@ -183,6 +195,24 @@ integration("conversation image execution uses frozen owned originals and config
         expect(result.manifest.baseVersionId).toBeNull();
         expect(await row("SELECT count(*)::int n FROM tasks WHERE user_id=$1", [current.ownerId])).toEqual({ n: 0 });
         await withTransaction(fixture.db, result.validate);
+    });
+    test("worker accepts an edit after enqueue applies opaque default, still rejects changed binding or bytes", async () => {
+        await fixture.db.query("INSERT INTO image_generation_defaults(singleton,model_options) VALUES(true,$1) ON CONFLICT(singleton) DO UPDATE SET model_options=EXCLUDED.model_options", [JSON.stringify({[modelId]: {background: "opaque"}})]);
+        try {
+            const current = await stage(edit);
+            const {task} = await prepared(current);
+            const {input} = task;
+            const stored = {request_id: input.requestId, model_config_id: modelId, model_id: "gpt-image-2.6-flare",
+                provider_id: providerId, protocol: "apimart", base_url: "https://no-network.invalid", workflow_config_id: null,
+                operation_type: input.operationType, source_urls: input.sourceUrls, prompt: input.prompt, parameters: input.parameters!};
+            expect(stored.parameters.background).toBe("opaque");
+            expect(() => validateConversationTaskSources(stored, [{assetId: current.assetId, bytes, mimeType: "image/png"}])).not.toThrow();
+            expect(() => validateConversationTaskBinding({...stored, parameters: {...stored.parameters, background: "auto"}})).toThrow();
+            expect(() => validateConversationTaskBinding({...stored, model_config_id: randomUUID()})).toThrow();
+            expect(() => validateConversationTaskSources(stored, [{assetId: current.assetId, bytes: Buffer.from("changed"), mimeType: "image/png"}])).toThrow();
+        } finally {
+            await fixture.db.query("UPDATE image_generation_defaults SET model_options=model_options - $1::text WHERE singleton=true", [modelId]);
+        }
     });
     test("edit keeps original asset first, decodes real size and omits size rather than sending auto", async () => {
         const current = await stage(edit),

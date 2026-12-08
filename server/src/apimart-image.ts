@@ -1,4 +1,4 @@
-import { fetchProviderSubmission } from "./provider-submission-transport";
+import { fetchApiMartImageSubmission } from "./provider-submission-transport";
 import { queryProviderTaskStatus } from "./provider-status-query";
 import { ProviderSubmissionRejected, isDefinitiveSubmissionRejection } from "./provider-submission-policy";
 import { apiMartPollIntervalMs } from "./apimart-poll-interval";
@@ -586,7 +586,8 @@ export async function stepApiMartImageTask(input: ApiMartImageTaskInput, runtime
     if(hook)Object.assign(request.payload,hook,{language:"zh"});
     // Persist the intent immediately before the paid POST. Never retry a POST here.
     await input.beforeSubmit?.();
-    const submit = await (runtime.fetch || fetchProviderSubmission)(`${baseUrl}${request.path}`, {
+    const submitImage = runtime.fetch || ((url: string, init: RequestInit) => fetchApiMartImageSubmission(url, init, input.submissionKey));
+    const submit = await submitImage(`${baseUrl}${request.path}`, {
       method: "POST", headers, body: JSON.stringify(request.payload), redirect: "error", signal: AbortSignal.timeout(180_000),
     });
     if (!submit.ok) {

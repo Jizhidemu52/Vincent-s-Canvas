@@ -1,9 +1,12 @@
+import { providerPoolConfig } from "./provider-pool-config";
+import { canPool, submitPooled } from "./provider-submission-pool";
 import { fileURLToPath } from "node:url";
 
 export type ProviderConnectionAttempt = {
   attempt: number;
   phase: "initial_tls" | "http_started";
   elapsedMs: number;
+  reused?: boolean;
   connectMs?: number;
   code?: string;
 };
@@ -27,13 +30,13 @@ export function readProviderSubmissionDiagnostics(error: unknown): ProviderSubmi
       const record = error as Record<string, unknown>;
       if (validCode(record.code) && typeof record.phase === "string" && ["initial_tls", "http_started", "response", "preflight"].includes(record.phase)) {
         const result: ProviderSubmissionDiagnostics = { code: record.code, phase: record.phase as ProviderSubmissionDiagnostics["phase"] };
-        if (record.attempts === 1 || record.attempts === 2) result.attempts = record.attempts;
+        if (typeof record.attempts === "number" && Number.isInteger(record.attempts) && record.attempts >= 1 && record.attempts <= 4) result.attempts = record.attempts;
         const connections: ProviderConnectionAttempt[] = [];
-        if (Array.isArray(record.connectionAttempts)) for (const item of record.connectionAttempts.slice(0, 2)) {
-          if (!item || typeof item !== "object" || (item.attempt !== 1 && item.attempt !== 2)
+        if (Array.isArray(record.connectionAttempts)) for (const item of record.connectionAttempts.slice(0, 4)) {
+          if (!item || typeof item !== "object" || (!Number.isInteger(item.attempt) || item.attempt < 1 || item.attempt > 4)
             || (item.phase !== "initial_tls" && item.phase !== "http_started") || !validDuration(item.elapsedMs)) continue;
           connections.push({
-            attempt: item.attempt, phase: item.phase, elapsedMs: item.elapsedMs,
+            attempt: item.attempt, phase: item.phase, ...(typeof item.reused === "boolean" ? {reused:item.reused} : {}), elapsedMs: item.elapsedMs,
             ...(validDuration(item.connectMs) && item.connectMs <= item.elapsedMs ? { connectMs: item.connectMs } : {}),
             ...(validCode(item.code) ? { code: item.code } : {}),
           });
@@ -72,7 +75,10 @@ function submissionError(message: string, details: { code: string; phase: string
  * Explicit proxy/NO_PROXY environment settings are respected; redirects and
  * fallback from a failing configured proxy to direct access are not allowed.
  */
-export async function fetchProviderSubmission(url: string | URL, init: RequestInit, timingTaskId?: string): Promise<Response> {
+export async function fetchProviderSubmission(url: string | URL, init: RequestInit, options?: string | {pool: boolean; deadlineMs?:number; taskId?:string}): Promise<Response> {
+  const timingTaskId = typeof options === "string" ? options : undefined;
+  const policy = typeof options === "object" && options.pool ? providerPoolConfig() : undefined;
+  const deadlineAt = Date.now() + Math.min(policy?.budget ?? 60000, typeof options === "object" ? options.deadlineMs ?? Infinity : Infinity);
   const address = new URL(url);
   const headers = new Headers(init.headers);
   if (headers.has("expect")) throw new Error("Expect header is not supported for provider submissions");
@@ -88,8 +94,11 @@ export async function fetchProviderSubmission(url: string | URL, init: RequestIn
   const request = new Request(address, { ...init, headers, redirect: "error" });
   const bytes = await request.arrayBuffer();
   if (init.signal?.aborted) throw init.signal.reason;
+  if (policy?.enabled && canPool() && request.method === "POST" && bytes.byteLength <= policy.bodyMax) {
+    return submitPooled(node, address.href, request.headers, bytes, init.signal, policy, deadlineAt, typeof options === "object" ? options.taskId : undefined);
+  }
   const child = Bun.spawn([node, fileURLToPath(new URL("./provider-submission-worker.mjs", import.meta.url))], {
-    stdin: new Blob([JSON.stringify({ url: address.toString(), method: request.method, headers: Object.fromEntries(request.headers), body: Buffer.from(bytes).toString("base64"), measureStages: Boolean(timingTaskId) })]),
+    stdin: new Blob([JSON.stringify({ url: address.toString(), method: request.method, headers: Object.fromEntries(request.headers), body: Buffer.from(bytes).toString("base64"), measureStages: Boolean(timingTaskId), ...(policy ? { policy, deadlineAt } : {}) })]),
     stdout: "pipe", stderr: timingTaskId ? "pipe" : "ignore", env: { ...process.env },
   });
   const started = performance.now();
@@ -161,4 +170,8 @@ export async function fetchProviderSubmission(url: string | URL, init: RequestIn
     await reader.cancel().catch(() => {});
     throw error;
   }
+}
+
+export function fetchApiMartImageSubmission(url:string | URL, init:RequestInit, taskId?:string) {
+  return fetchProviderSubmission(url,init,{pool:true,taskId});
 }

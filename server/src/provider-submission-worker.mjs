@@ -1,5 +1,6 @@
 // Run with native Node, not Bun's node:https compatibility layer. Only this
 // process owns retries: IPC/parent failures never replay a provider submission.
+import { backoff, retryableConnect } from "./provider-pool-retry.mjs";
 import https from "node:https";
 import { constants } from "node:crypto";
 import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
@@ -64,6 +65,7 @@ function requestOnce(input, body, attempts) {
       if (settled) return;
       settled = true;
       clearTimeout(connectDeadline);
+      clearTimeout(totalDeadline);
       const phase = !tlsEstablished && !httpStarted ? "initial_tls" : "http_started";
       recordAttempt(phase, error);
       Object.assign(error, { attempts, phase });
@@ -78,6 +80,7 @@ function requestOnce(input, body, attempts) {
       if (settled || tlsEstablished || httpStarted) return;
       failAttempt(Object.assign(new Error("Provider connection timed out before secure TLS was established"), { code: "PROVIDER_CONNECT_TIMEOUT" }));
     }, input.connectTimeoutMs);
+    const totalDeadline = input.policy ? setTimeout(() => failAttempt(Object.assign(new Error("Provider submission deadline exceeded"), {code:httpStarted?"PROVIDER_SUBMISSION_DEADLINE":"PROVIDER_CONNECT_TIMEOUT"})), Math.max(1,input.deadlineAt-Date.now())) : undefined;
     try {
       agent = new https.Agent({ proxyEnv: process.env, keepAlive: false, maxCachedSessions: 0 });
       const createConnection = agent.createConnection.bind(agent);
@@ -101,6 +104,7 @@ function requestOnce(input, body, attempts) {
         if (settled) { response.destroy(); return; }
         settled = true;
         clearTimeout(connectDeadline);
+        clearTimeout(totalDeadline);
         mark("response");
         response.once("end", () => mark("received"));
         recordAttempt("http_started");
@@ -153,11 +157,17 @@ try {
   if (Object.keys(input.headers).some((name) => name.toLowerCase() === "expect")) throw new Error("Expect header is not supported for provider submissions");
   const body = Buffer.from(input.body, "base64");
   let response;
-  for (let attempts = 1; attempts <= 2; attempts++) {
+  for (let attempts = 1; attempts <= (input.policy?.attempts ?? 2); attempts++) {
     try {
       response = await requestOnce(input, body, attempts);
       break;
     } catch (error) {
+      if (input.policy) {
+        if (attempts >= input.policy.attempts || error?.phase !== "initial_tls" || !retryableConnect.has(error?.code)
+          || !await backoff(input.policy, attempts, input.deadlineAt)) throw error;
+        input.connectTimeoutMs = Math.max(1, Math.min(input.connectTimeoutMs, input.deadlineAt - Date.now()));
+        continue;
+      }
       if (attempts !== 1 || error?.phase !== "initial_tls" || !initialHandshakeRetryCodes.has(error?.code)) throw error;
     }
   }

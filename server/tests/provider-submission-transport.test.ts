@@ -1,3 +1,6 @@
+import { fileURLToPath } from "node:url";
+import { uploadApiMartImage } from "../src/apimart-upload";
+import { closeSubmissionPool } from "../src/provider-submission-pool";
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -705,4 +708,124 @@ describe("provider submission transport", () => {
       await fixtureStderr;
     }
   });
+});
+
+describe("APIMart paid submission pool", () => {
+  async function fixture(drops=0){
+    const file = new URL("./fixtures/pooled-network-fixture.mjs",import.meta.url);
+    const child=Bun.spawn([Bun.which("node")!,fileURLToPath(file),join(fixtureDirectory,"cert.pem"),join(fixtureDirectory,"key.pem"),String(drops)],{stdout:"pipe",stderr:"inherit"});
+    const port=Number(new TextDecoder().decode((await child.stdout.getReader().read()).value).trim());
+    return { url:"https://127.0.0.1:"+port+"/v1/images/generations", async close(){await closeSubmissionPool();child.kill();await child.exited;} };
+  }
+  test("the fourth handshake sends exactly one POST; reuse, concurrent replies, cancellation and unknown outcomes stay isolated",async()=>{
+    const f=await fixture(3);
+    const submit=async(body:string,signal?:AbortSignal)=>(await fetchProviderSubmission(f.url,{method:"POST",body,signal},{pool:true})).json() as Promise<{port:number;body:string;posts:number;conns:number}>;
+    try{
+      const a=await submit("first");expect(a.conns).toBe(4);expect(a.posts).toBe(1);
+      const b=await submit("second");expect(b.port).toBe(a.port);
+      expect((await Promise.all([submit("slow"),submit("fast")])).map(r=>r.body)).toEqual(["slow","fast"]);
+      const disconnected=await submit("disconnect").catch(e=>e);
+      expect(disconnected).toMatchObject({phase:"http_started",attempts:1});
+      expect((await submit("again")).posts).toBe(6);
+      const [aborted,other]=await Promise.allSettled([submit("slow",AbortSignal.timeout(60)),submit("keep")]);
+      expect(aborted.status).toBe("rejected");expect(other.status).toBe("fulfilled");
+    }finally{await f.close();}
+  },25000);
+  test("four pre-send failures carry four attempt records in pool and fallback", async () => {
+    const saved=process.env.PROVIDER_SUBMISSION_POOL_ENABLED;
+    const f=await fixture(8);
+    try{
+      for(const enabled of ["true","false"]){
+        process.env.PROVIDER_SUBMISSION_POOL_ENABLED=enabled;
+        const error=await fetchProviderSubmission(f.url,{method:"POST",body:"unused"},{pool:true}).catch(e=>e);
+        expect(error.phase).toBe("initial_tls");expect(error.attempts).toBe(4);expect(error.connectionAttempts).toHaveLength(4);
+      }
+      expect(await (await fetchProviderSubmission(f.url,{method:"POST",body:"first"},{pool:true})).json()).toMatchObject({conns:9,posts:1});
+    }finally{
+      if(saved===undefined)delete process.env.PROVIDER_SUBMISSION_POOL_ENABLED;else process.env.PROVIDER_SUBMISSION_POOL_ENABLED=saved;
+      await f.close();
+    }
+  },30000);
+  test("idle expiry, budget, server rejection and certificate failures never replay a paid request",async()=>{
+    const saved=process.env.PROVIDER_SUBMISSION_POOL_IDLE_MS;
+    process.env.PROVIDER_SUBMISSION_POOL_IDLE_MS="5000";
+    const f=await fixture();
+    try{
+      const send=async(body:string)=>(await fetchProviderSubmission(f.url,{method:"POST",body},{pool:true})).json() as Promise<{port:number;posts:number}>;
+      const a=await send("first");await Bun.sleep(5250);const b=await send("next");expect(a.port).not.toBe(b.port);
+      const response=await fetchProviderSubmission(f.url,{method:"POST",body:"reject"},{pool:true});
+      expect(response.status).toBe(429);
+      const deadline=await fetchProviderSubmission(f.url,{method:"POST",body:"slow"},{pool:true,deadlineMs:80}).catch(e=>e);
+      expect(deadline.phase).toBe("http_started");expect((await send("after")).posts).toBe(5);
+      await closeSubmissionPool();
+      const ca=process.env.NODE_EXTRA_CA_CERTS;
+      delete process.env.NODE_EXTRA_CA_CERTS;
+      try{
+        const cert=await fetchProviderSubmission(f.url,{method:"POST",body:"never"},{pool:true}).catch(e=>e);
+        expect(cert.attempts).toBe(1);expect(cert.phase).toBe("initial_tls");
+      }finally{process.env.NODE_EXTRA_CA_CERTS=ca;}
+    }finally{if(saved===undefined)delete process.env.PROVIDER_SUBMISSION_POOL_IDLE_MS;else process.env.PROVIDER_SUBMISSION_POOL_IDLE_MS=saved;await f.close();}
+  },15000);
+
+  test("origin breaker isolates unrelated destinations and reopens after a successful probe",async()=>{
+    const keys={PROVIDER_SUBMISSION_ATTEMPTS:"1",PROVIDER_SUBMISSION_BREAKER_THRESHOLD:"3",PROVIDER_SUBMISSION_BREAKER_COOLDOWN_MS:"1000"};
+    const previous=Object.fromEntries(Object.keys(keys).map(k=>[k,process.env[k]]));Object.assign(process.env,keys);
+    const bad=await fixture(3), good=await fixture();
+    const call=(url:string,deadlineMs=4000)=>fetchProviderSubmission(url,{method:"POST",body:"test"},{pool:true,deadlineMs});
+    try{
+      for(let i=0;i<3;i++){const err=await call(bad.url).catch(e=>e);expect(err.phase).toBe("initial_tls");}
+      const blocked=await call(bad.url,100).catch(e=>e);expect(blocked.code).toBe("PROVIDER_CIRCUIT_OPEN");
+      expect((await call(good.url)).ok).toBe(true);
+      await Bun.sleep(1050);expect(await (await call(bad.url)).json()).toMatchObject({posts:1,conns:4});
+      expect(await (await call(bad.url)).json()).toMatchObject({posts:2,conns:4});
+    }finally{await bad.close();await good.close();for(const [k,v] of Object.entries(previous))if(v===undefined)delete process.env[k];else process.env[k]=v;}
+  });
+  test("reference upload and image submission share their connection, oversized IPC bodies use an independent connection",async()=>{
+    const saved=process.env.PROVIDER_SUBMISSION_POOL_BODY_MAX_BYTES;process.env.PROVIDER_SUBMISSION_POOL_BODY_MAX_BYTES=String(1<<20);
+    const f=await fixture();
+    const upload=()=>uploadApiMartImage({baseUrl:new URL(f.url).origin+"/v1",apiKey:"test-only",bytes:new Uint8Array([1,2,3]),mimeType:"image/png",purpose:"image"});
+    const send=async(body:string)=>(await fetchProviderSubmission(f.url,{method:"POST",body},{pool:true})).json();
+    try{
+      expect(await upload()).toBe("https://cdn.example.com/ref.png");
+      expect(await send("test")).toMatchObject({conns:1,posts:2});
+      expect(await send("x".repeat((1<<20)+1))).toMatchObject({conns:2,posts:3});
+      expect(await send("again")).toMatchObject({conns:2,posts:4});
+      await closeSubmissionPool();
+      const savedCA=process.env.NODE_EXTRA_CA_CERTS;delete process.env.NODE_EXTRA_CA_CERTS;
+      try{const err=await upload().catch(e=>e);expect(err.message).toContain("尚未提交图片生成");}
+      finally{process.env.NODE_EXTRA_CA_CERTS=savedCA;}
+    }finally{if(saved===undefined)delete process.env.PROVIDER_SUBMISSION_POOL_BODY_MAX_BYTES;else process.env.PROVIDER_SUBMISSION_POOL_BODY_MAX_BYTES=saved;await f.close();}
+  });
+  test("a broken explicit pool proxy never falls back to direct or exposes credentials",async()=>{
+    const proxy=createTcpServer(socket=>socket.destroy());
+    await new Promise<void>(resolve=>proxy.listen(0,"127.0.0.1",resolve));
+    const f=await fixture();
+    const addr=proxy.address();if(!addr||typeof addr==="string")throw Error("proxy address missing");
+    process.env.HTTPS_PROXY="http://dummy:private-test-value@127.0.0.1:"+addr.port;
+    process.env.PROVIDER_SUBMISSION_ATTEMPTS="1";
+    const send=()=>fetchProviderSubmission(f.url,{method:"POST",body:"original"},{pool:true});
+    try{const err=await send().catch(e=>e);expect(err.phase).toBe("initial_tls");expect(err.message).not.toContain("private-test-value");
+      await closeSubmissionPool();delete process.env.HTTPS_PROXY;
+      expect(await (await send()).json()).toMatchObject({conns:1,posts:1});
+    }finally{delete process.env.HTTPS_PROXY;delete process.env.PROVIDER_SUBMISSION_ATTEMPTS;proxy.close();await f.close();}
+  });
+  test("pool process loss distinguishes dispatched and locally queued jobs without replay",async()=>{
+    const saved=process.env.PROVIDER_SUBMISSION_POOL_MAX_SOCKETS;process.env.PROVIDER_SUBMISSION_POOL_MAX_SOCKETS="1";
+    const f=await fixture();let pid=0;
+    const monitor=spyOn(console,"info").mockImplementation(line=>{const event=JSON.parse(String(line));if(event.action==="spawn")pid=event.pid;});
+    const submit=(body:string)=>fetchProviderSubmission(f.url,{method:"POST",body},{pool:true}).catch(e=>e);
+    try{
+      await submit("warm");
+      const active=submit("hold");
+      const marker=join(fixtureDirectory,"hold-seen");
+      for(let i=0;i<100;i++){if(await Bun.file(marker).exists())break;await Bun.sleep(10);}
+      expect(await Bun.file(marker).exists()).toBe(true);
+      const queued=submit("queued");await Bun.sleep(30);
+      expect(pid).toBeGreaterThan(0);process.kill(pid,"SIGKILL");
+      const [a,b]=await Promise.all([active,queued]);
+      expect(a).toMatchObject({phase:"http_started",code:"PROVIDER_POOL_EXITED"});expect(b).toMatchObject({phase:"preflight",code:"PROVIDER_POOL_EXITED"});
+      expect(await (await submit("after")).json()).toMatchObject({posts:3});
+    }finally{monitor.mockRestore();if(saved===undefined)delete process.env.PROVIDER_SUBMISSION_POOL_MAX_SOCKETS;else process.env.PROVIDER_SUBMISSION_POOL_MAX_SOCKETS=saved;await f.close();}
+  });
+
 });

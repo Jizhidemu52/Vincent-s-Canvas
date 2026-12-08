@@ -1,3 +1,4 @@
+import { referenceByteLimit, referenceSizeMessage } from "../../shared/image-reference-limit";
 import { randomUUID } from "node:crypto";
 import { visibleHistory } from "./account-history-visibility";
 import type { PoolClient } from "pg";
@@ -142,7 +143,7 @@ export type PreparedTaskEnqueue = Readonly<{
   video?: Awaited<ReturnType<typeof preflightStoredVideoTask>>;
 }>;
 
-function freezeTaskData<T>(value: T): T {
+export function freezeTaskData<T>(value: T): T {
   if (value && typeof value === "object") {
     for (const item of Object.values(value)) freezeTaskData(item);
     Object.freeze(value);
@@ -245,6 +246,21 @@ export async function prepareTaskEnqueue(
     };
   }
   const isSeedream55 = apiMartModel === "seedream-5-5";
+  const limit = referenceByteLimit(model?.protocol, model?.modelId, model?.workflowConfigId);
+  if (limit && input.sourceUrls.length && ["image_generation", "inpaint", "batch_image", "upscale", "seamless_stitch"].includes(input.operationType)) {
+    const archive = input.parameters?.inputArchive as { markupReferenceIndex?: number } | undefined;
+    const ids = input.sourceUrls.map(url => /^\/api\/assets\/([a-zA-Z0-9_-]+)\/content$/.exec(url)?.[1] ?? "");
+    const assetIds = ids.filter(id => /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id));
+    const sizes = await db.query<{ id: string; bytes: string }>(
+      "SELECT id, byte_size AS bytes FROM assets WHERE id=ANY($1::uuid[]) AND owner_user_id=$2 AND status='ready' AND deleted_at IS NULL",
+      [assetIds, input.userId]);
+    const known = new Map(sizes.rows.map(row => [row.id, Number(row.bytes)]));
+    for (const [index, id] of ids.entries()) {
+      const bytes = known.get(id);
+      if (bytes !== undefined && bytes > limit && !(index === archive?.markupReferenceIndex && (apiMartModel === "gpt-image-2.6-flare" || apiMartModel === "gpt-image-2.6-sunburst")))
+        throw new BillingError("INVALID_IMAGE_PARAMETERS", referenceSizeMessage(index, bytes, limit));
+    }
+  }
   if (apiMartModel === QWEN_IMAGE_MODEL) {
     if (input.sourceUrls.length > QWEN_IMAGE_REFERENCE_LIMIT) throw new BillingError("TOO_MANY_REFERENCES", `Qwen Image 3.0 最多支持 ${QWEN_IMAGE_REFERENCE_LIMIT} 张参考图`);
     try {

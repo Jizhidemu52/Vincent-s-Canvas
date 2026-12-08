@@ -1,10 +1,11 @@
+import { IMAGE_REFERENCE_MAX_BYTES } from "../../shared/image-reference-limit";
 import { isIP } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import { AVIF_REFERENCE_UNSUPPORTED_MESSAGE } from "../../shared/generation-error";
-import { fetchProviderSubmission, readProviderSubmissionDiagnostics } from "./provider-submission-transport";
+import { fetchProviderSubmission, fetchApiMartImageSubmission, readProviderSubmissionDiagnostics } from "./provider-submission-transport";
 
 export const APIMART_VIDEO_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
-export const APIMART_IMAGE_MAX_BYTES = 20 * 1024 * 1024;
+export { IMAGE_REFERENCE_MAX_BYTES as APIMART_IMAGE_MAX_BYTES } from "../../shared/image-reference-limit";
 const extensions: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif" };
 const upload429Delays = [2_000, 5_000, 15_000] as const;
 
@@ -47,7 +48,7 @@ export function validateApiMartVideoImage(source: { bytes: Uint8Array; mimeType:
 export function validateApiMartGenerationImage(source: { bytes: Uint8Array; mimeType: string }) {
   if (source.mimeType === "image/avif") throw new Error(AVIF_REFERENCE_UNSUPPORTED_MESSAGE);
   if (!isApiMartImageMimeType(source.mimeType)) throw new Error("图片参考图仅支持 JPEG、PNG、WebP 或 GIF 格式");
-  if (!source.bytes.byteLength || source.bytes.byteLength > APIMART_IMAGE_MAX_BYTES) throw new Error("图片参考图必须非空且不超过 20MB");
+  if (!source.bytes.byteLength || source.bytes.byteLength > IMAGE_REFERENCE_MAX_BYTES) throw new Error("图片参考图必须非空且不超过 20MB");
 }
 
 /** Upload bytes to the configured APIMart service; never forward private storage URLs. */
@@ -77,7 +78,7 @@ export async function uploadApiMartImage(input: {
   const signal = AbortSignal.timeout(180_000);
   let response: Response;
   for (let attempt = 0;; attempt++) {
-    response = await (runtime.fetch || fetchProviderSubmission)(`${input.baseUrl.replace(/\/+$/, "")}/uploads/images${input.retentionDays===undefined?"":"?retention_days="+input.retentionDays}`, {
+    response = await (runtime.fetch || (input.purpose === "image" ? fetchApiMartImageSubmission : fetchProviderSubmission))(`${input.baseUrl.replace(/\/+$/, "")}/uploads/images${input.retentionDays===undefined?"":"?retention_days="+input.retentionDays}`, {
       method: "POST", headers: { authorization: `Bearer ${input.apiKey}` }, body: form, redirect: "error", signal,
     }).catch((error: unknown) => { throw uploadTransportFailure(error, purposeName); });
     if (response.ok) break;

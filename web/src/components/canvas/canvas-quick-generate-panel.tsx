@@ -150,6 +150,7 @@ export const CanvasQuickGeneratePanel = memo(function CanvasQuickGeneratePanel({
                         </Popover.Content></Popover.Portal>
                     </Popover.Root>
                 </div>
+                {referenceValidation.warning && <p role="status">{referenceValidation.warning}</p>}
                 <CanvasQuickReferenceTray references={references} disabled={!open || running || referenceBusy} disabledReason={running || referenceBusy ? referenceDisabledReason : undefined} onMove={onMoveReference} onRemove={onRemoveReference} onClear={onClearReferences} />
                 {!referenceValidation.valid ? <p className="cw-reference-error" role="alert">{referenceValidation.message}</p> : null}
             </div>

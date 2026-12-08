@@ -1,3 +1,4 @@
+import { referenceByteLimit } from "../../shared/image-reference-limit";
 import { imageParameterProfile } from "./image-parameter-profile";
 import { isConversationImageModel, MARK_PLATFORM_MODELS, MARK_IMAGE_PROVIDER_ID } from "../../shared/mark-image-models";
 import { getApimartImageCost } from "../../shared/apimart-image-costs";
@@ -154,6 +155,7 @@ export function presentPublicModel(model: Record<string, unknown>, role: unknown
   const label = studio ? { name: "豆包生图", description: "图片生成、参考图编辑与透明背景；图层拆分使用独立工作区" } : image ? creativeImageLabel(model) : mark;
   const imageCost = getApimartImageCost(model.providerId, model.modelId);
   const imageDefaults = model.imageDefaults as ImageModelDefaults | undefined;
+  const referenceMaxBytes = image && referenceByteLimit(model.protocol, model.modelId, model.workflowConfigId);
   const defaultBackground = imageDefaults?.background ?? (image && model.protocol === "apimart" && !model.workflowConfigId
     ? apimartGpt26DefaultBackground(model.modelId) : undefined);
   return {
@@ -174,6 +176,7 @@ export function presentPublicModel(model: Record<string, unknown>, role: unknown
     isFeatured: isFeaturedModelCandidate(model) && model.isFeatured === true,
     displayOrder: typeof model.displayOrder === "number" && Number.isFinite(model.displayOrder)
       ? model.displayOrder : 1000 + defaultModelOrder(model),
+    ...(referenceMaxBytes ? { referenceMaxBytes } : {}),
     imageParameterProfile: hidden ? anonymousProfiles[profile] : profile,
     ...(model.isDefaultImageModel === true ? { isDefaultImageModel: true } : {}),
     ...(imageDefaults ? { imageDefaults } : {}),

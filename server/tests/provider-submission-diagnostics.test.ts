@@ -60,6 +60,7 @@ describe("provider failure diagnostics", () => {
       connectionAttempts: [
         { attempt: 1, phase: "initial_tls", elapsedMs: 10000 },
         { attempt: 2, phase: "initial_tls", elapsedMs: 10001 },
+        { attempt: 3, phase: "initial_tls", elapsedMs: 10002 },
       ],
     });
     expect(readDiagnostics({ code: "ECONNRESET", phase: "initial_tls", connectionAttempts: [{ attempt: 1, phase: "initial_tls", elapsedMs: Infinity }] }))

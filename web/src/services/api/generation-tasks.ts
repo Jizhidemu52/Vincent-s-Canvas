@@ -31,7 +31,7 @@ import { quickImageReferenceFileError, type QuickImageAction } from "@/lib/quick
 import { confirmImageTaskPreview, promptPreviewReferences } from "./prompt-task-preview";
 
 type ImageOperationType = "image_generation" | "inpaint" | "upscale" | "batch_image" | "seamless_stitch";
-type PublicModel = { id: string; name: string; modelId: string; capabilities: string[]; creditCost: number; rmbCost: number };
+type PublicModel = { referenceMaxBytes?: number; id: string; name: string; modelId: string; capabilities: string[]; creditCost: number; rmbCost: number };
 export type ImageGenerationModel = PublicModel;
 export type QueuedTaskProgress = {
     taskId: string;
@@ -181,18 +181,22 @@ export async function requestQueuedImages(input: { quickImageAction?: QuickImage
         input.signal?.throwIfAborted();
         const dataUrl = await readGenerationReferenceDataUrl(reference, input.signal);
         input.signal?.throwIfAborted();
-        const file = dataUrlToFile({ ...reference, dataUrl });
+        const original = dataUrlToFile({ ...reference, dataUrl });
         input.signal?.throwIfAborted();
         const isMarkup = referenceProfile?.supportsMarkup && input.draft?.markupReferenceIndex === referenceIndex;
+        const limit = model?.referenceMaxBytes;
+        const file = limit && !isMarkup && referenceIndex !== input.draft?.maskReferenceIndex && (original.size > limit || !original.size)
+            ? await import("@/lib/compress-reference-copy").then(module => module.compressReferenceCopy(original, referenceIndex, limit, input.signal)) : original;
         const referenceError = preset ? quickImageReferenceFileError(file, input.quickImageAction) : isMarkup ? file.type !== "image/png" ? "标注层必须为独立透明 PNG" : file.size > 50 * 1024 * 1024 ? "标注层不能超过 50 MB" : "" : imageReferenceFileError(file, referenceProfile!);
         if (referenceError) throw new Error(referenceError);
         const hash = await fingerprintImage(file);
         assertOwner();
-        const assetId = await uploadImageReference(reference, file, hash, ownerId, input.signal);
+        const assetId = file === original ? await uploadImageReference(reference, file, hash, ownerId, input.signal)
+            : await uploadServerAsset(file, { title: file.name, source: "task-reference-copy", contentSha256: hash }, { expectedOwnerId: ownerId, signal: input.signal });
         assertOwner();
         input.signal?.throwIfAborted();
         sourceUrls.push(`/api/assets/${assetId}/content`);
-        archivedReferences.push({ id: reference.id, name: reference.name, role: reference.role, originalFileName: reference.originalFileName, type: file.type, bytes: file.size, sha256: hash, url: sourceUrls[sourceUrls.length - 1]!, sourceAssetId: assetId });
+        archivedReferences.push({ id: reference.id, name: reference.name, role: reference.role, originalFileName: file === original ? reference.originalFileName : file.name, type: file.type, bytes: file.size, sha256: hash, url: sourceUrls[sourceUrls.length - 1]!, sourceAssetId: assetId });
     }
 
     const rootRequestId = input.requestId || createClientId();
@@ -300,12 +304,17 @@ export async function requestQueuedImageBatch(input: { modelId: string; resolved
     for (const [itemIndex, item] of input.files.entries()) {
         try {
             assertOwner();
-            const referenceError = imageReferenceFileError(item.file, referenceProfile);
+            const limit = model.referenceMaxBytes;
+            const file = limit && (item.file.size > limit || !item.file.size)
+                ? await import("@/lib/compress-reference-copy").then(module => module.compressReferenceCopy(item.file, itemIndex, limit, input.signal)) : item.file;
+            assertOwner();
+            const referenceError = imageReferenceFileError(file, referenceProfile);
             if (referenceError) throw new Error(referenceError);
-            const assetId = await uploadServerAsset(item.file, { title: item.title, source: "canvas-batch-reference" }, { signal: input.signal, expectedOwnerId: ownerId });
+            const assetId = await uploadServerAsset(file, { title: item.title, source: "canvas-batch-reference" }, { signal: input.signal, expectedOwnerId: ownerId });
             assertOwner();
             uploadedItems.push({ itemIndex, sourceUrl: `/api/assets/${assetId}/content` });
         } catch (error) {
+            if (input.signal?.aborted || error instanceof DOMException && error.name === "AbortError") throw error;
             uploadFailures.push({ index: itemIndex, reason: error instanceof Error ? error.message : "源图片上传失败" });
         }
     }

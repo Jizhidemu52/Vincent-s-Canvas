@@ -1,3 +1,4 @@
+import { closeSubmissionPool } from "./provider-submission-pool";
 import { loadConfig } from "./config";
 import { videoFileExtension } from "../../shared/video-output";
 import { createHash, randomUUID } from "node:crypto";
@@ -1260,6 +1261,7 @@ const workers = Array.from({ length: config.WORKER_CONCURRENCY }, () =>
   workerLoop(),
 );
 await Promise.all(workers);
+await closeSubmissionPool();
 await queueReconciliation;
 await repairWork;
 await usageRollupWork;

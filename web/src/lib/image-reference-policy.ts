@@ -1,3 +1,5 @@
+import { useBusinessConfigStore } from "@/stores/use-business-config-store";
+import { referenceSizeMessage } from "../../../shared/image-reference-limit";
 import type { ImageReferenceItem, ImageReferenceOrigin, ReferenceImage } from "@/types/image";
 import { AVIF_REFERENCE_UNSUPPORTED_MESSAGE } from "../../../shared/generation-error";
 import { QWEN_IMAGE_REFERENCE_LIMIT, QWEN_IMAGE_REFERENCE_MAX_BYTES, QWEN_IMAGE_REFERENCE_MIMES } from "../../../shared/qwen-image-options";
@@ -7,6 +9,7 @@ import { isAdminRole, useUserStore } from "@/stores/use-user-store";
 import { serverMediaId } from "@/services/canvas-media-links";
 
 export type ImageReferenceValidation = {
+    warning?: string;
     valid: boolean;
     message?: string;
     minimum: number;
@@ -39,13 +42,17 @@ export function validateImageReferences(modelId: string, references: ReferenceIm
         return { ...policy, valid: false, message: `${policy.label} 需要 ${range} 张参考图。` };
     }
     const actualProfile = profile || imageModelProfile(modelId);
-    for (const reference of references) {
+    const model = useBusinessConfigStore.getState().models.find(item => item.id === modelId || item.modelId === modelId || item.name === modelId);
+    const limit = model?.referenceMaxBytes;
+    let warning: string | undefined;
+    for (const [index, reference] of references.entries()) {
         const dataMatch = /^data:([^;,]+);base64,(.*)$/s.exec(reference.dataUrl || "");
         const bytes = reference.bytes ?? (dataMatch ? Math.floor(dataMatch[2]!.length * 3 / 4) - (dataMatch[2]!.endsWith("==") ? 2 : dataMatch[2]!.endsWith("=") ? 1 : 0) : undefined);
+        if (limit && bytes !== undefined && bytes > limit && !warning) warning = referenceSizeMessage(index, bytes, limit) + " 可在提交时压缩副本。";
         const message = imageReferenceFileError({ name: reference.name, size: bytes, type: reference.type || dataMatch?.[1] }, actualProfile);
         if (message) return { ...policy, valid: false, message };
     }
-    return { ...policy, valid: true };
+    return { ...policy, valid: true, ...(warning ? { warning } : {}) };
 }
 
 /** Recheck the resolved original File before upload; URL references may lack byte metadata. */

@@ -20,7 +20,7 @@ import { hasImageTransparency } from "./image-result-processing";
 import { probeMediaBytes } from "./media-probe";
 import type { ObjectStorage } from "./object-storage";
 import { providerImageMimeType } from "./provider-image-result";
-import { prepareTaskEnqueue } from "./tasks";
+import { freezeTaskData, prepareTaskEnqueue } from "./tasks";
 import { readToolConfiguration, resolveToolExecution } from "./tool-configuration";
 import { mapUser, userSelect, type UserRow } from "./user-mapper";
 import {
@@ -372,23 +372,7 @@ export async function prepareConversationImage(
         images: [...imageManifest.values()],
     };
     const sourceUrls = compiled.sources.map((source) => `/api/assets/${source.assetId}/content`);
-    const conversationInput = createConversationTaskSnapshot({
-        apiModelId: selected.model.modelId,
-        turnId: execution.turn.id,
-        modelConfigId: selected.model.id,
-        providerId: selected.model.providerId,
-        baseUrl: selected.model.baseUrl,
-        prompt: compiled.prompt,
-        parameters,
-        operationType,
-        sourceUrls,
-        sources: sources.map((source) => ({
-            assetId: source.asset.id,
-            bytes: source.bytes,
-            mimeType: source.mimeType,
-        })),
-    });
-    const task = await prepareTaskEnqueue(db, {
+    const prepared = await prepareTaskEnqueue(db, {
         requestId: `ic:${execution.turn.id}:image:1`,
         userId: ownerId,
         departmentId: actor.departmentId,
@@ -399,7 +383,7 @@ export async function prepareConversationImage(
         modelConfigId: selected.tool.modelConfigId,
         prompt: compiled.prompt,
         sourceUrls,
-        parameters: { ...parameters, conversationInput },
+        parameters,
         priority: "normal",
         creditsEnabled,
         maxInflightTasks: options.maxInflightTasks,
@@ -407,6 +391,23 @@ export async function prepareConversationImage(
         priceSnapshot: price,
         optimized: false,
     });
+    const conversationInput = createConversationTaskSnapshot({
+        apiModelId: selected.model.modelId,
+        turnId: execution.turn.id,
+        modelConfigId: selected.model.id,
+        providerId: selected.model.providerId,
+        baseUrl: selected.model.baseUrl,
+        prompt: compiled.prompt,
+        parameters: prepared.input.parameters ?? {},
+        operationType,
+        sourceUrls,
+        sources: sources.map((source) => ({
+            assetId: source.asset.id,
+            bytes: source.bytes,
+            mimeType: source.mimeType,
+        })),
+    });
+    const task = Object.freeze({ ...prepared, input: freezeTaskData({ ...prepared.input, parameters: { ...prepared.input.parameters, conversationInput } }) });
     const selectedHash = canonicalPayloadHash(selected);
     const priceHash = canonicalPayloadHash(price);
     return {

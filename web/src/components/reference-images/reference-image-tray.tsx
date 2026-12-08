@@ -93,6 +93,7 @@ export function ReferenceImageTray({ references, loading, fixedReferenceKey, val
                 ))}
                 {!references.length ? <div className="flex min-w-full items-center justify-center text-sm text-muted-foreground">{onRequestCanvas ? uiText("上传图片、从素材库选择，或在画布中选择图片节点。") : uiText("上传、粘贴或拖入图片，也可从素材库选择。")}</div> : null}
             </div>
+            {validation.warning ? <p role="status" className="mt-2 text-sm">{validation.warning}</p> : null}
             {!validation.valid && validation.message ? <p role="alert" className="mt-2 text-[13px] text-destructive"><DisplayText text={validation.message} /></p> : null}
             {loading ? <p role="status" className="mt-2 text-xs text-muted-foreground">{uiText("正在读取参考图，请稍候…")}</p> : null}
             {preview && <ConversationImagePreview image={{ id: preview.referenceKey, label: preview.name, name: preview.name, dataUrl: serverAssetContentUrl(preview.serverAssetId) || preview.dataUrl, storageKey: preview.storageKey }} onClose={() => setPreviewKey("")} />}
