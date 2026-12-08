@@ -187,7 +187,7 @@ integration("administrator quick image configuration through real SQL and queue 
     const oversized = Buffer.alloc(20 * 1024 * 1024 + 1); png.copy(oversized);
     const src = await source(designer, oversized);
     const rejected = await request(designer, "/api/tasks", "POST", ordinaryRequest("item-extract", src));
-    expect(rejected.status).toBe(400); expect((await rejected.json()).message).toContain("20MB");
+    expect(rejected.status).toBe(400); expect((await rejected.json()).message).toBe("第 1 张参考图超过 20 MiB 上限 1 字节。");
     const valid = await source();
     onRead = async () => { await query("UPDATE model_configs SET enabled=false WHERE id=$1", [alternative]); };
     try { expect((await request(designer, "/api/tasks", "POST", ordinaryRequest("item-extract", valid))).status).toBe(400); }

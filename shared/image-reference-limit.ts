@@ -14,7 +14,11 @@ export function referenceByteLimit(protocol: unknown, modelId: unknown, workflow
 }
 
 export function referenceSizeMessage(index: number, bytes: number, limit: number) {
-    return bytes === 0
-        ? `第 ${index + 1} 张参考图为空，请重新选择原图。`
-        : `第 ${index + 1} 张参考图为 ${(bytes / 1048576).toFixed(2)} MiB，超过 ${limit / 1048576} MiB。`;
+    if (bytes === 0) return `第 ${index + 1} 张参考图为空，请重新选择原图。`;
+    const size = (bytes / 1048576).toFixed(2);
+    const limitMiB = limit / 1048576;
+    if (bytes > limit && Number(size) === limitMiB) {
+        return `第 ${index + 1} 张参考图超过 ${limitMiB} MiB 上限 ${bytes - limit} 字节。`;
+    }
+    return `第 ${index + 1} 张参考图为 ${size} MiB，超过 ${limitMiB} MiB。`;
 }
