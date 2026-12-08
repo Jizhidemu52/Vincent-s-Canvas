@@ -277,15 +277,16 @@ async function run(job) {
                 return;
             } catch (e) {
                 breaker(group, id, probe, e);
+                const lastAttempt = job.history.at(-1);
                 log("request", {
                     requestId: id,
                     taskId: job.taskId,
-                    ...job.history.at(-1),
+                    ...(lastAttempt?.attempt === attempt ? lastAttempt : {}),
                     attempt,
                     queueMs,
                     phase: e.phase ?? job.phase,
                     code: e.code,
-                    elapsedMs: Date.now() - started,
+                    totalMs: Date.now() - started,
                 });
                 if (
                     e.phase !== "initial_tls" ||
