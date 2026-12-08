@@ -88,6 +88,7 @@ function createHarness(failurePhase?: FailurePhase) {
     },
   };
   const injected = { ...dependencies,
+    fetchApiMartImageSubmission: dependencies.fetchProviderSubmission,
     queryProviderTaskStatus: (url: string, headers: HeadersInit) => queryProviderTaskStatus(url, headers, { fetch: dependencies.fetch, sleep: async () => {} }),
   };
   const api = new Function(...Object.keys(injected), `${productionCode}\nreturn { callGptImage2, callApiMartImage, runApiMartImageTaskForDemo };`)(...Object.values(injected)) as Harness;
