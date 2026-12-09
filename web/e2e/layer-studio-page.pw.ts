@@ -61,6 +61,20 @@ async function generatedMode(page: Page) {
     await expect(pane(page)).not.toContainText(/预计预扣|费用|付费|扣费|结算|CNY|¥/);
 }
 
+test("the workspace explains each mode without showing its model or supplier", async ({ page, studio }) => {
+    await page.goto("/layer-studio");
+    const help = pane(page).locator("details").filter({ has: page.getByText("功能与参数说明", { exact: true }) });
+    await help.getByText("功能与参数说明", { exact: true }).click();
+    await expect(help).toContainText("默认最多 30 份");
+    await expect(help).toContainText("对象图层为透明 PNG");
+    await expect(help).toContainText(/待接入本页.*可编辑 SVG/);
+    await pane(page).getByRole("button", { name: "图片生成 / 编辑", exact: true }).click();
+    await expect(help).toContainText("参考图最多 10 张");
+    await expect(help).not.toContainText("默认最多 30 份");
+    await expect(pane(page)).not.toContainText(/nano banana|seedream|apimart|豆包|gemini/i);
+    expect(studio.api.submissions).toHaveLength(0);
+});
+
 test("generation uses anonymous one-shot contract and persists before POST; refresh reads original only", async ({ page, studio }) => {
     await generatedMode(page);
     await pane(page).getByRole("combobox", { name: "背景", exact: true }).click();

@@ -134,6 +134,21 @@ function LayerStudioPane({ ownerId }: { ownerId: string }) {
                         className={`min-h-9 rounded-md px-2 py-2 text-sm font-medium disabled:opacity-40 ${form.mode === mode ? "bg-background text-foreground" : "text-muted-foreground"}`}
                         onClick={() => modify({ mode, tier: mode === "decompose" ? "auto" : "2K" })}>{title}</button>)}
                 </div>
+                <details className="rounded-lg border border-border px-3 py-2 text-sm leading-relaxed text-muted-foreground">
+                    <summary className="cursor-pointer font-medium text-foreground">{t("功能与参数说明")}</summary>
+                    <div className="mt-2 space-y-2">
+                        {form.mode === "decompose" ? <>
+                            <p>{t("上传 1 张原图，拆分背景和可识别的对象；需要识别文字时开启文字 OCR。遮挡区域由系统补绘，建议在导出前检查。")}</p>
+                            <p>{t("输出尺寸可选适配原图、1K、1.5K 或 2K。输出上限含底图，默认最多 30 份。底图可选 PNG 或 JPEG，对象图层为透明 PNG。")}</p>
+                        </> : <>
+                            <p>{t("支持 1K、1.5K 或 2K。方图用 1:1，横版用 16:9，竖版用 9:16，也可输入精确像素。")}</p>
+                            <p>{t("参考图最多 10 张。背景可选自动、不透明或透明；透明结果以 PNG 导出。")}</p>
+                        </>}
+                        <p>{t("选中对象后可移动、缩放、隐藏或替换，也可在改图草稿里写明 HEX 色值和字体要求。完成后可导出合成 PNG 或分层 PSD。")}</p>
+                        <p>{t("图片编辑里的 4K、8K 和视觉思考选项随可用配置显示。")}</p>
+                        <p>{t("待接入本页：硬蒙版、可编辑 SVG、联网搜索、多轮角色一致性、设计风格复用、自动光影调整与超分辨率放大。")}</p>
+                    </div>
+                </details>
                 <section className="space-y-2" aria-label={t("参考图片")} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); void addFiles(Array.from(event.dataTransfer.files)); }}>
                     <div className="flex items-center justify-between text-sm font-medium"><span>{form.mode === "decompose" ? t("原图 · 恰好 1 张") : t("参考图 · 0–10 张")}</span><span className="text-muted-foreground">{state.references.length} / {form.mode === "decompose" ? 1 : 10}</span></div>
                     {state.references.map((reference, index) => <div key={`${reference.id}:${index}`} className="flex items-center gap-2 rounded-lg border border-border p-2">
@@ -184,7 +199,7 @@ function LayerStudioPane({ ownerId }: { ownerId: string }) {
                 {selected && <div className="flex items-center justify-between text-sm" aria-label={t("生成状态")}><strong>{t(jobLabel(selected))}</strong>{!selected.document && unresolvedLayerStudioJob(selected) && <button type="button" className={smallButton} disabled={busy} onClick={() => void workspace.refresh()}><RefreshCw size={12} className="mr-1 inline" />{t("刷新结果")}</button>}</div>}
                 {workspace.queryNotice && <p role="status" className="text-sm text-muted-foreground">{t("暂时无法获取结果，系统会继续更新。")}</p>}
                 {selected?.document ? <LayerStudioEditor key={selected.requestId} document={selected.document} value={selected.edit} recovering={busy} onRefresh={unresolvedLayerStudioJob(selected) ? workspace.refresh : undefined} onResume={unresolvedLayerStudioJob(selected) && selected.taskStatus === "paused" && selected.upstreamAccepted ? () => workspace.resume(selected) : undefined} onChange={edit => { void update(previous => ({ ...previous, jobs: previous.jobs.map(job => job.requestId === selected.requestId ? { ...job, edit } : job) })).catch(() => {}); }} />
-                    : <div className="flex min-h-72 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border p-8 text-center text-muted-foreground"><Layers3 size={36} strokeWidth={1} /><h2 className="text-sm font-medium text-foreground">{unresolved ? t("原任务处理中，结果会逐项保存") : t("从一张图片开始，也可以创造新画面")}</h2><p className="max-w-sm text-sm leading-relaxed">{t("结果保留为原始文件。拆分后可选择、移动、缩放、显隐与调整叠放顺序，再导出新的 PNG，不覆盖原件。")}</p></div>}
+                    : <div className="flex min-h-72 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border p-8 text-center text-muted-foreground"><Layers3 size={36} strokeWidth={1} /><h2 className="text-sm font-medium text-foreground">{unresolved ? t("原任务处理中，结果会逐项保存") : t("从一张图片开始，也可以创造新画面")}</h2><p className="max-w-sm text-sm leading-relaxed">{t("上传图片并拆分图层。点选对象后可移动、缩放、隐藏或替换，完成后可导出合成 PNG 或分层 PSD。")}</p></div>}
                 </div>
             </main>
         </div>
