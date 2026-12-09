@@ -67,7 +67,7 @@ test("the workspace explains each mode without showing its model or supplier", a
     await help.getByText("功能与参数说明", { exact: true }).click();
     await expect(help).toContainText("默认最多 30 份");
     await expect(help).toContainText("对象图层为透明 PNG");
-    await expect(help).toContainText(/本页待接入.*可编辑 SVG/);
+    await expect(help).not.toContainText(/硬蒙版|分层可编辑 SVG|联网搜索|设计风格复用|自动光影调整/);
     await expect(help).toContainText("对话改图可沿用上一张图继续修改");
     await expect(help).toContainText("高清放大处理已有图片");
     await pane(page).getByRole("button", { name: "图片生成 / 编辑", exact: true }).click();

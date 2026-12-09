@@ -111,7 +111,6 @@ const enLayerStudio: Record<string, string> = {
     "图片编辑负责整图生成与改图。可用配置支持透明背景、视觉思考及最高 8K 出图。": "Use Image Editing to create or edit a whole image. Available options include transparent backgrounds, visual thinking, and up to 8K output.",
     "对话改图可沿用上一张图继续修改。多轮的角色一致性以实际结果为准。": "Use Image Chat to continue editing the last image. Review character consistency in each result.",
     "高清放大处理已有图片；图片转矢量图用于将原图转换成 SVG 路径。": "Use Upscale for existing images and Vectorize to convert an image to SVG paths.",
-    "本页待接入硬蒙版、分层可编辑 SVG、联网搜索、设计风格复用和自动光影调整。": "Hard masks, layered editable SVG, web search, reusable styles, and automatic relighting are pending on this page.",
     "已提交任务的提示词、参数与原件可在账号历史跨浏览器查看。未提交输入与编辑位置保存在此浏览器；刷新只查询既有任务，不会重新生成。": "Submitted prompts, parameters, and originals are available in account history across browsers. Unsubmitted inputs and layer positions stay in this browser. Refreshing only checks existing tasks; it does not generate again.",
     "正在读取独立工作区…": "Loading the independent workspace…",
     "重试读取": "Retry loading",

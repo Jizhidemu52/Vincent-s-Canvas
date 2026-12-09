@@ -152,7 +152,6 @@ function LayerStudioPane({ ownerId }: { ownerId: string }) {
                             <li>{t("对话改图可沿用上一张图继续修改。多轮的角色一致性以实际结果为准。")}</li>
                             <li>{t("高清放大处理已有图片；图片转矢量图用于将原图转换成 SVG 路径。")}</li>
                         </ul>
-                        <p>{t("本页待接入硬蒙版、分层可编辑 SVG、联网搜索、设计风格复用和自动光影调整。")}</p>
                     </div>
                 </details>
                 <section className="space-y-2" aria-label={t("参考图片")} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); void addFiles(Array.from(event.dataTransfer.files)); }}>
