@@ -78,6 +78,7 @@ sqlTest("real PostgreSQL SQL preserves featured order and explicit empty selecti
     expect(initial.models.map((model: { modelId: string }) => model.modelId).sort()).toEqual([
       "gpt-image-2.5-flare", "gpt-image-2.5-sunburst", "gemini-nano-banana-2.1", "midjourney-blend", "gpt-image-2",
       "gpt-image-2.6-flare", "gpt-image-2.6-sunburst", "mai-image-2.7-flash", "qwen-image-3.0",
+      "gemini-nano-banana-3", "gemini-3-pro-image-preview-official",
     ].sort());
     expect(initial.models.find((model: { id: string }) => model.id === modelId("gpt-image-2.6-sunburst"))).toMatchObject({ enabled: false, isFeatured: false });
     expect(initial.featuredModelIds).toEqual([
