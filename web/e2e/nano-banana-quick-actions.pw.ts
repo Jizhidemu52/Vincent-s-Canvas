@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { toolDefinitions } from "../../shared/feature-catalog";
-import { expect, fixturePng, newCanvas, test } from "./fixtures";
+import { expect, fixturePng, newCanvas, test, uploadImage } from "./fixtures";
 
 async function configureNanoModel(page: Page) {
     const model = { id: "10000000-0000-4000-8000-000000000083", modelId: "10000000-0000-4000-8000-000000000083", name: "高清创作",
@@ -168,4 +168,51 @@ test("canvas reference roles and transparent output are previewable; parts keeps
     expect(api.submissions).toHaveLength(1);
     await page.getByRole("button", { name: "收起创建面板", exact: true }).click();
     await expect(dock.getByRole("textbox", { name: "设计要求", exact: true })).toHaveValue("保留这条快捷草稿");
+});
+
+test("canvas shortcut tutorials play from the creation panel without clearing the draft", async ({ page, api }) => {
+    await configureNanoModel(page);
+    await newCanvas(page);
+    await page.getByRole("button", { name: "展开创建面板", exact: true }).click();
+    const panel = page.getByTestId("canvas-quick-generate-panel");
+    const prompt = panel.getByRole("textbox", { name: "描述图像", exact: true });
+    await prompt.fill("保留正在编辑的帽子设计");
+    await panel.getByRole("button", { name: "出图快捷实操操作教学", exact: true }).click();
+    const chapters = page.getByRole("navigation", { name: "出图快捷实操视频章节" });
+    for (const [title, id] of [["文生图与多版出图", "create"], ["参考图与透明背景", "references"], ["提取部件", "parts"]]) {
+        await chapters.getByRole("button", { name: new RegExp(title!) }).click();
+        const video = page.locator("dialog[open] video");
+        await expect(video).toHaveAttribute("src", `/tutorials/canvas-image-actions-${id}.mp4`);
+        await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThan(0.15);
+        await page.getByRole("button", { name: "返回教学目录", exact: true }).click();
+    }
+    await page.getByRole("button", { name: "关闭教学视频", exact: true }).click();
+    await expect(prompt).toHaveValue("保留正在编辑的帽子设计");
+    expect(api.submissions).toHaveLength(0);
+});
+
+test("an existing canvas image opens parts extraction without changing its edit draft", async ({ page, api }) => {
+    await configureNanoModel(page);
+    api.taskStatus = "processing";
+    const projectId = await newCanvas(page);
+    await uploadImage(page, "source-for-parts.png");
+    const source = page.locator("[data-node-id]").first();
+    await expect(source.locator("img").first()).toBeVisible();
+    await source.click();
+    await page.getByRole("button", { name: "展开创建面板", exact: true }).click();
+    const prompt = page.getByTestId("canvas-quick-generate-panel").getByRole("textbox", { name: "描述图像", exact: true });
+    await prompt.fill("后续改款仍使用原来的草稿");
+    const actions = page.getByTestId("canvas-image-quick-actions");
+    await actions.getByRole("button", { name: "提取部件", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "提取图片部件", exact: true });
+    await expect(dialog).toContainText("source-for-parts.png");
+    await dialog.getByRole("textbox", { name: "想提取哪些部件（可选）" }).fill("单独提取布包");
+    expect(api.submissions).toHaveLength(0);
+    await dialog.getByRole("button", { name: "开始提取", exact: true }).click();
+    await expect.poll(() => api.submissions.length).toBe(1);
+    expect(api.submissions[0]).toMatchObject({ parameters: { nanoBananaAction: "parts", resolution: "1k" } });
+    expect(api.submissions[0].prompt).toContain("单独提取布包");
+    expect(api.submissions[0].prompt).not.toContain("后续改款");
+    await expect(prompt).toHaveValue("后续改款仍使用原来的草稿");
+    expect(api.document(projectId)?.nodes.length).toBe(2);
 });

@@ -6,7 +6,7 @@ import clips from "./recordings.json";
 type Clip = { section?: string; id: string; label: string; title: string; steps: string[]; exampleId?: string };
 
 export default function TutorialPlayer({ topic, onClose }: { topic: string; onClose: () => void }) {
-    const grouped = topic === "canvas" || topic === "layer-studio";
+    const grouped = topic === "canvas" || topic === "layer-studio" || topic === "canvas-image-actions";
     const chapters: Clip[] = clips.filter(clip => clip.id === topic || grouped && clip.id.startsWith(`${topic}-`));
     const [chapter, setChapter] = useState<number | null>(grouped ? null : 0);
     const [failed, setFailed] = useState(false);
@@ -27,7 +27,7 @@ export default function TutorialPlayer({ topic, onClose }: { topic: string; onCl
         return () => window.clearTimeout(timer);
     }, [clip?.id]);
     if (!chapters.length) return null;
-    const label = chapters[0]!.label;
+    const label = topic === "canvas-image-actions" ? "出图快捷实操" : chapters[0]!.label;
     const choose = (index: number | null) => {
         setChapter(index);
         setFailed(false);
@@ -49,7 +49,7 @@ export default function TutorialPlayer({ topic, onClose }: { topic: string; onCl
             {(failed || loadingSlowly) && <p role="status">{failed ? "视频暂时无法播放，可以按下面的步骤操作。" : "视频加载较慢，可以先按下面的步骤操作。"}</p>}
             <details key={clip.id + String(failed)} open={failed || loadingSlowly || showStepsOnOpen || undefined}><summary className="cursor-pointer py-2 text-sm font-medium">查看文字步骤</summary>
                 <ol className="list-decimal space-y-2 pl-6 text-sm leading-relaxed">{clip.steps.map((step,index) => <li key={index}>{step}</li>)}</ol></details>
-            </> : <nav aria-label={topic === "canvas" ? "画布视频章节" : "图片拆层与改图视频章节"} className="grid gap-4 sm:grid-cols-2">
+            </> : <nav aria-label={topic === "canvas" ? "画布视频章节" : topic === "canvas-image-actions" ? "出图快捷实操视频章节" : "图片拆层与改图视频章节"} className="grid gap-4 sm:grid-cols-2">
                 {Array.from(new Set(chapters.map(item => item.section))).map(section => <section key={section}>
                     <h3 className="border-b pb-1 text-sm font-semibold">{section}</h3>
                     {chapters.map((item, index) => item.section === section && <button key={item.id} type="button"

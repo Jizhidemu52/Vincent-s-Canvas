@@ -23,7 +23,7 @@ function pageFunction(name: string, scope: Record<string, unknown>) {
     return new Function(...Object.keys(scope), `${code}\nreturn run;`)(...Object.values(scope));
 }
 
-async function finishImageThroughPage(origin: "new" | "resume", durationMs: number | null) {
+async function finishImagesThroughPage(origin: "new" | "resume", durationMs: number | null) {
     const logs: any[] = [];
     const noop = () => {};
     const snapshot = { text: "original prompt", config: defaultConfig, references: [] };
@@ -55,21 +55,21 @@ async function finishImageThroughPage(origin: "new" | "resume", durationMs: numb
             return [{ id: "image", dataUrl: task.resultUrls[0], sourceTaskId: task.id, durationMs }];
         },
     };
-    const finishImage = pageFunction("finishImage", scope);
-    if (origin === "new") await pageFunction("runGenerationSlot", { ...scope, finishImage })(0, snapshot);
-    else await pageFunction("resumePendingImages", { ...scope, finishImage })([pending]);
+    const finishImages = pageFunction("finishImages", scope);
+    if (origin === "new") await pageFunction("runGenerationSlot", { ...scope, finishImages })(0, snapshot);
+    else await pageFunction("resumePendingImages", { ...scope, finishImages })([pending]);
     return logs.at(-1);
 }
 
 test.each(["new", "resume"] as const)("%s image completion preserves server duration, excluding late browser imports", async origin => {
-    const log = await finishImageThroughPage(origin, 524752);
+    const log = await finishImagesThroughPage(origin, 524752);
     expect(log.status).toBe("成功");
     expect(log.durationMs).toBe(524752);
     expect(log.images[0].durationMs).toBe(524752);
 });
 
 test.each(["new", "resume"] as const)("%s image completion without trustworthy timing stores unknown rather than elapsed observation", async origin => {
-    const log = await finishImageThroughPage(origin, null);
+    const log = await finishImagesThroughPage(origin, null);
     expect(log.status).toBe("成功");
     expect(log.durationMs).toBeNull();
     expect(log.images[0].durationMs).toBeNull();

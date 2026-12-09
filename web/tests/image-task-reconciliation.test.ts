@@ -12,7 +12,7 @@ import { DEFAULT_WORKBENCH_TASK } from "../src/lib/workbench-task-state";
 // Execute the actual page callbacks, not a duplicate implementation of them.
 const source = readFileSync(new URL("../src/pages/image/index.tsx", import.meta.url), "utf8");
 const ast = ts.createSourceFile("image.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-const names = ["finishImage", "reconcilePendingImage", "stopPendingQueries", "resumePendingImages"];
+const names = ["finishImages", "reconcilePendingImage", "stopPendingQueries", "resumePendingImages"];
 const functions = new Map<string, string>();
 const visit = (node: ts.Node) => {
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && names.includes(node.name.text) && node.initializer) functions.set(node.name.text, node.initializer.getText(ast));

@@ -207,6 +207,7 @@ export const CanvasQuickGeneratePanel = memo(function CanvasQuickGeneratePanel({
             </div>
             <div className="cw-generator-footer">
                 {supportsNanoActions ? <section className="@container mb-3 space-y-2" aria-label={t("图片快捷操作")}>
+                    <div className="flex justify-end"><TutorialButton topic="canvas-image-actions" label="出图快捷实操" caption="实操教学" /></div>
                     <div className="grid grid-cols-2 gap-1.5 @min-[400px]:grid-cols-4">
                         {[{ key: "variants", label: "多版出图", title: "多版出图", Icon: LayoutGrid }, { key: "parts", label: "提取部件", title: "提取图片部件", Icon: Layers }, { key: "json", label: "发送参数", title: "查看发送参数", Icon: Code2 }].map(({ key, label, title, Icon }) =>
                             <button key={key} type="button" aria-label={t(title)} aria-pressed={key === "json" ? undefined : action?.mode === key}
