@@ -25,7 +25,7 @@ export function designHandoffToken(params: URLSearchParams, destination: string)
     return token && tokenPattern.test(token) && designDestinations.some(item => item.id === destination) ? token : null;
 }
 
-type Handoff = { version: 1; ownerId: string; destination: string; source: ReferenceImage; brief: DesignBrief; createdAt: number };
+type Handoff = { version: 1; ownerId: string; destination: string; source: ReferenceImage; brief: DesignBrief; prompt?: string; createdAt: number };
 type Storage = Pick<ReturnType<typeof createWorkspaceStorage>, "getItem" | "setItem">;
 type Dependencies = {
     ownerId: string; assertCurrent: (destination: string) => void; storage: Storage;
@@ -35,7 +35,7 @@ type Dependencies = {
 /** Immutable handoff only. Receivers own one-time draft initialization and never replay over edits. */
 export function createDesignHandoff(deps: Dependencies) {
     return {
-        async prepare(destination: string, source: ReferenceImage, brief: DesignBrief): Promise<string> {
+        async prepare(destination: string, source: ReferenceImage, brief: DesignBrief, prompt?: string): Promise<string> {
             deps.assertCurrent(destination);
             const target = designDestinations.find(item => item.id === destination);
             if (!target) throw new Error("不支持此设计交接目标");
@@ -52,11 +52,11 @@ export function createDesignHandoff(deps: Dependencies) {
             const token = deps.id();
             if (!tokenPattern.test(token)) throw new Error("设计交接编号无效");
             frozenSource = { ...frozenSource, dataUrl: "", url: undefined };
-            await deps.storage.setItem<Handoff>(token, { version: 1, ownerId: deps.ownerId, destination, source: frozenSource, brief: frozenBrief, createdAt: deps.now() });
+            await deps.storage.setItem<Handoff>(token, { version: 1, ownerId: deps.ownerId, destination, source: frozenSource, brief: frozenBrief, ...(prompt && { prompt }), createdAt: deps.now() });
             deps.assertCurrent(destination);
             return `${target.href}${target.href.includes("?") ? "&" : "?"}${new URLSearchParams({ designToken: token })}`;
         },
-        async consume(token: string, destination: string): Promise<{ source: ReferenceImage; brief: DesignBrief }> {
+        async consume(token: string, destination: string): Promise<{ source: ReferenceImage; brief: DesignBrief; prompt?: string }> {
             deps.assertCurrent(destination);
             if (!tokenPattern.test(token) || !designDestinations.some(item => item.id === destination)) throw new Error("设计交接链接无效");
             const payload = await deps.storage.getItem<Handoff>(token);
@@ -67,7 +67,7 @@ export function createDesignHandoff(deps: Dependencies) {
             const dataUrl = await deps.resolve(payload.source.storageKey);
             deps.assertCurrent(destination);
             if (!dataUrl) throw new Error("交接原图暂时无法读取，请重试；不会自动生成或扣费");
-            return { source: { ...payload.source, dataUrl }, brief };
+            return { source: { ...payload.source, dataUrl }, brief, ...(typeof payload.prompt === "string" && { prompt: payload.prompt }) };
         },
     };
 }
@@ -81,8 +81,8 @@ function designHandoffAccess() {
     };
     return createDesignHandoff({ ownerId: ownerId || "", assertCurrent, storage: createWorkspaceStorage("design_handoffs"), resolve: resolveImageUrl, upload: uploadImage, id: createClientUuid, now: Date.now });
 }
-export function prepareDesignHandoff(destination: string, source: ReferenceImage, brief: DesignBrief) {
-    return designHandoffAccess().prepare(destination, source, brief);
+export function prepareDesignHandoff(destination: string, source: ReferenceImage, brief: DesignBrief, prompt?: string) {
+    return designHandoffAccess().prepare(destination, source, brief, prompt);
 }
 export function consumeDesignHandoff(token: string, destination: string) {
     return designHandoffAccess().consume(token, destination);

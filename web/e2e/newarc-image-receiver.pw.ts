@@ -10,12 +10,25 @@ const submit = (page: Page) => page.getByRole("button", { name: "开始编辑", 
 const referenceImages = (page: Page) => page.getByRole("region", { name: "参考图", exact: true }).locator("img");
 
 /** Create the same durable handoff as the result action, using real original-byte storage. */
-async function prepare(page: Page, name = "设计原图.png", lines = REQUIREMENTS) {
-    return page.evaluate(async ({ base64, name, lines }) => {
+async function prepare(page: Page, name = "设计原图.png", lines = REQUIREMENTS, initialPrompt?: string) {
+    return page.evaluate(async ({ base64, name, lines, initialPrompt }) => {
         const { prepareDesignHandoff } = await import("/src/lib/design-handoff.ts");
-        return prepareDesignHandoff("image-edit", { id: name, name, type: "image/png", dataUrl: `data:image/png;base64,${base64}` }, { version: 1, sourceScene: "style-to-sketch", requirements: lines });
-    }, { base64: IMAGE.toString("base64"), name, lines });
+        return prepareDesignHandoff("image-edit", { id: name, name, type: "image/png", dataUrl: `data:image/png;base64,${base64}` }, { version: 1, sourceScene: "style-to-sketch", requirements: lines }, initialPrompt);
+    }, { base64: IMAGE.toString("base64"), name, lines, initialPrompt });
 }
+
+test("object prompt remains a manual edit draft after handoff", async ({ page, api }) => {
+    await page.goto("/image?tool=image-edit");
+    await expect(prompt(page)).toBeVisible();
+    const initial = "只把挎包帆布改成酒红色";
+    await page.goto(await prepare(page, "橄榄绿挎包.png", ["保留肩带与双搭扣"], initial));
+    await expect(prompt(page)).toHaveValue(initial);
+    await expect(requirements(page)).toHaveValue("保留肩带与双搭扣");
+    await expect(referenceImages(page)).toHaveCount(1);
+    await page.reload();
+    await expect(prompt(page)).toHaveValue(initial);
+    expect(api.submissions).toHaveLength(0);
+});
 
 async function saved(page: Page, href: string) {
     return page.evaluate(async href => {

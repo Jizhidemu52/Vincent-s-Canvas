@@ -558,7 +558,7 @@ function ImageGenerationWorkspace({ creativePreset, historyTool }: { creativePre
                 assertCurrent();
                 if (!ready) {
                     const source = createImageReferenceItem(payload.source, "generated");
-                    await storage.setItem(`${inputDraftScope}:prompt`, "");
+                    await storage.setItem(`${inputDraftScope}:prompt`, payload.prompt ?? "");
                     assertCurrent();
                     await storage.setItem(`${inputDraftScope}:references`, [{ ...source, dataUrl: "" }]);
                     assertCurrent();

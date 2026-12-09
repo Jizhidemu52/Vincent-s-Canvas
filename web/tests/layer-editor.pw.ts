@@ -59,6 +59,8 @@ test("selection, drag, resize, numeric edits, ordering, visibility, reset and pe
     await page.getByRole("spinbutton", { name: "缩放百分比" }).fill("200"); await page.getByRole("button", { name: "应用缩放" }).click();
     await expect(page.getByRole("spinbutton", { name: "图层宽度" })).toHaveValue("32");
     await page.getByRole("button", { name: "复位当前组" }).click();
+    await expect(page.getByRole("button", { name: "上移一层" })).toBeHidden();
+    await page.getByText("更多对象操作", { exact: true }).click();
     await page.getByRole("button", { name: "上移一层" }).click(); await expect.poll(() => pixel(page, 32, 32)).toEqual([0, 0, 255, 255]);
     await page.getByRole("checkbox", { name: "显示 蓝色方块" }).uncheck(); await expect.poll(() => pixel(page, 32, 32)).toEqual([0, 255, 0, 255]);
     const saved = await value(page); await page.reload();
@@ -130,6 +132,8 @@ test("object selection passes through transparent pixels, replacement persists a
     await open(page);
     const stage = page.getByRole("application");
     const box = (await stage.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(page.locator(".layer-editor-hover")).toHaveText("绿色方块");
     await page.mouse.click(box.x + box.width * 25 / 64, box.y + box.height * 25 / 64);
     await expect(page.getByRole("button", { name: "蓝色方块 已保存" })).toHaveAttribute("aria-pressed", "true");
     await page.getByRole("button", { name: "从画面移除" }).click();
@@ -154,4 +158,31 @@ test("object selection passes through transparent pixels, replacement persists a
     await page.screenshot({ path: "../output/seedream55-integration/editor-tests/desktop-object.png" });
     await page.getByRole("button", { name: "撤销", exact: true }).click();
     await expect.poll(() => pixel(page, 20, 20)).toEqual([0, 0, 255, 255]);
+});
+
+test("only the selected object's prompt and pixels move into the edit draft", async ({ page }) => {
+    await open(page);
+    await fixture(page, "enableObjectAi");
+    const stage = page.getByRole("application");
+    const box = (await stage.boundingBox())!;
+    await page.mouse.click(box.x + box.width * 0.31, box.y + box.height * 0.31);
+    const blue = page.getByRole("textbox", { name: "修改 蓝色方块" });
+    const prompt = "将蓝色改为酒红，保持边缘和形状。";
+    await blue.fill(prompt);
+    await page.getByRole("button", { name: "绿色方块 已保存" }).click();
+    await expect(page.getByRole("textbox", { name: "修改 绿色方块" })).toHaveValue("");
+    await expect(page.getByRole("button", { name: "打开改图草稿" })).toBeDisabled();
+    await page.getByRole("button", { name: "蓝色方块 已保存" }).click();
+    await expect(blue).toHaveValue(prompt);
+    const fixturePage = await page.request.get("/tests/layer-editor.fixture.html");
+    await page.route("**/image?tool=image-edit&designToken=*", route => route.fulfill({ response: fixturePage }));
+    await page.getByRole("button", { name: "打开改图草稿" }).click();
+    await page.waitForURL("**/image?tool=image-edit&designToken=*");
+    await expect(page.getByRole("button", { name: "导出合成 PNG" })).toBeEnabled();
+    const draft = await page.evaluate(async () => {
+        const token = new URLSearchParams(location.search).get("designToken");
+        const handoff = await (window as any).layerEditorFixture.readObjectDraft(token);
+        return { prompt: handoff.prompt, name: handoff.source.name, width: handoff.source.width };
+    });
+    expect(draft).toEqual({ prompt, name: "蓝色方块", width: 8 });
 });

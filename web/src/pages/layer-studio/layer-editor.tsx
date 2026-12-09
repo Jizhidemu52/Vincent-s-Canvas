@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Select, Tooltip } from "antd";
-import { Download, Eye, EyeOff, ImagePlus, Layers3, RotateCcw, ScanLine, Sparkles, Trash2, Undo2 } from "lucide-react";
+import { Download, Ellipsis, Eye, EyeOff, ImagePlus, Layers3, RotateCcw, ScanLine, Sparkles, Trash2, Undo2 } from "lucide-react";
 import type { LayerStudioItem, LayerStudioResultDocument } from "../../../../shared/layer-studio";
 import { workspaceOwnerHeaders } from "@/services/api/workspace-owner";
 import { useUserStore } from "@/stores/use-user-store";
@@ -100,6 +100,8 @@ function SessionEditor({ document: result, value, onChange, onRefresh, onResume,
     const [comparison, setComparison] = useState<number | null>(null);
     const comparisonCanvas = useRef<HTMLCanvasElement>(null);
     const [undo, setUndo] = useState<LayerStudioEditDocument[]>([]);
+    const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
+    const [objectPrompts, setObjectPrompts] = useState<Record<number, string>>({});
     const canEditWithAi = useModuleEnabled("image-edit");
     const [reload, setReload] = useState(0);
     const [scalePercent, setScalePercent] = useState("100");
@@ -115,6 +117,9 @@ function SessionEditor({ document: result, value, onChange, onRefresh, onResume,
     const selected = edit.layers.find(layer => layer.index === selectedItem?.index);
     const gesture = useRef<{ id: number; kind: "move" | "scale"; x: number; y: number; start: LayerStudioLayerEdit; bounds: typeof wholeLayerBounds; before: LayerStudioEditDocument } | null>(null);
     const selectionBounds = selectedItem && selected && media ? media.opaqueBounds(layerStudioEditedItem(selectedItem, selected.replacement)) : wholeLayerBounds;
+    const hoveredItem = group?.items.find(item => item.index === hoveredIndex && item.index !== selectedItem?.index);
+    const hovered = edit.layers.find(layer => layer.index === hoveredItem?.index && layer.visible);
+    const hoverBounds = hoveredItem && hovered && media ? media.opaqueBounds(layerStudioEditedItem(hoveredItem, hovered.replacement)) : wholeLayerBounds;
     const operation = useRef<AbortController | null>(null);
     const assertOwner = () => { if (currentOwner() !== owner) throw new Error("员工会话已变化，已停止图层操作"); };
     const commit = (next: LayerStudioEditDocument, before = editRef.current) => {
@@ -195,12 +200,13 @@ function SessionEditor({ document: result, value, onChange, onRefresh, onResume,
         try { commit(updateLayerStudioEdit(editRef.current, selected.index, changes)); }
         catch (error) { setFailure(errorText(error)); }
     };
-    const select = (item: LayerStudioItem) => { setScalePercent("100"); commit({ ...editRef.current, selectedIndex: item.index }); };
+    const select = (item: LayerStudioItem) => { setHoveredIndex(null); setScalePercent("100"); commit({ ...editRef.current, selectedIndex: item.index }); };
+    const objectAt = (point: { x: number; y: number }) => group && hitLayerStudioItem(group, editRef.current, point,
+        (candidate, layer, u, v) => candidate.role !== "base" && Boolean(media?.opaqueAt(layerStudioEditedItem(candidate, layer.replacement), u, v)));
     const begin = (event: ReactPointerEvent<HTMLDivElement>, kind: "move" | "scale") => {
         if (event.button !== 0 || busy || comparing || gesture.current || !group?.size || !stage.current) return;
         const point = layerStudioPoint(event, stage.current.getBoundingClientRect(), group.size);
-        const item = kind === "scale" ? selectedItem : hitLayerStudioItem(group, editRef.current, point, (candidate, layer, u, v) =>
-            candidate.role !== "base" && Boolean(media?.opaqueAt(layerStudioEditedItem(candidate, layer.replacement), u, v)));
+        const item = kind === "scale" ? selectedItem : objectAt(point);
         const layer = editRef.current.layers.find(candidate => candidate.index === item?.index);
         if (!item || !layer) return;
         event.preventDefault(); event.stopPropagation(); select(item);
@@ -209,8 +215,13 @@ function SessionEditor({ document: result, value, onChange, onRefresh, onResume,
     };
     const move = (event: ReactPointerEvent<HTMLDivElement>) => {
         const active = gesture.current;
-        if (!active || active.id !== event.pointerId || !group?.size || !stage.current) return;
+        if (!group?.size || !stage.current || comparing || busy) return;
         const point = layerStudioPoint(event, stage.current.getBoundingClientRect(), group.size);
+        if (!active) {
+            if (event.pointerType === "mouse") setHoveredIndex(objectAt(point)?.index ?? null);
+            return;
+        }
+        if (active.id !== event.pointerId) return;
         const dx = point.x - active.x, dy = point.y - active.y;
         let change: Partial<LayerStudioLayerEdit>;
         if (active.kind === "move") change = { x: active.start.x + dx, y: active.start.y + dy };
@@ -264,6 +275,8 @@ function SessionEditor({ document: result, value, onChange, onRefresh, onResume,
     });
     const editWithAi = () => void run(async (sessionMedia, signal) => {
         if (!selectedItem || !selected || selectedItem.role !== "layer") return;
+        const prompt = objectPrompts[selectedItem.index]?.trim();
+        if (!prompt) return;
         const blob = await sessionMedia.readOriginal(layerStudioEditedItem(selectedItem, selected.replacement), signal);
         if (blob.size > 20 * 1024 * 1024) throw new Error("对象素材超过 20 MiB，请压缩副本后再用 AI 修改");
         const stored = await uploadImage(blob);
@@ -272,7 +285,7 @@ function SessionEditor({ document: result, value, onChange, onRefresh, onResume,
         const { prepareDesignHandoff } = await import("@/lib/design-handoff");
         const href = await prepareDesignHandoff("image-edit", { id: stored.storageKey, name, dataUrl: "", storageKey: stored.storageKey,
             type: stored.mimeType, width: stored.width, height: stored.height, bytes: stored.bytes }, { version: 1, sourceScene: "对象编辑",
-            requirements: ["仅修改参考图中的当前对象。保留指定区域以外的外观、轮廓及构图，输出独立对象。"] });
+            requirements: ["参考图是从原画面拆出的独立对象。仅按修改指令编辑该对象，保留未指定改动的细节与布局。输出独立对象并保留透明区域。"] }, prompt);
         sessionMedia.assertCurrent(); signal.throwIfAborted(); window.location.assign(href);
     });
     const exportPng = () => void run(async (sessionMedia, signal) => {
@@ -305,6 +318,7 @@ function SessionEditor({ document: result, value, onChange, onRefresh, onResume,
     const resumeOriginals = () => void run(async () => { await onResume?.(); setReload(value => value + 1); });
     const positionKnown = selectedItem && group?.size && (selectedItem.role !== "layer" || layerStudioBoxRect(selectedItem.boundingBox, group.size));
     const editableObject = selectedItem?.role === "layer" && selectedItem.state === "saved" && selected;
+    const objectPrompt = selectedItem ? objectPrompts[selectedItem.index] ?? "" : "";
     return <section className="layer-editor" data-theme={theme} aria-label={t("图层重组编辑器")}>
         <header className="layer-editor-toolbar"><h3><Layers3 size={18} aria-hidden />{t("编辑对象")}</h3>
             <div className="layer-editor-actions">{groups.length > 1 && <label>{t("结果组 ")}<Select aria-label={t("结果组")} className="min-w-28" value={group?.index} onChange={value => {
@@ -322,13 +336,17 @@ function SessionEditor({ document: result, value, onChange, onRefresh, onResume,
         <div className="layer-editor-layout"><div className="layer-editor-workspace">
             <div className="layer-editor-stage-wrap">{group?.size ? <div ref={stage} className="layer-editor-stage" style={{ aspectRatio: `${group.size.width} / ${group.size.height}`, width: `min(100%, ${65 * group.size.width / group.size.height}vh)` }}
                 role="application" aria-label={t("图层画布，方向键移动选中图层，Shift 加速")} tabIndex={0}
-                onPointerDown={event => begin(event, "move")} onPointerMove={move} onPointerUp={end} onPointerCancel={end}
+                onPointerDown={event => begin(event, "move")} onPointerMove={move} onPointerLeave={() => setHoveredIndex(null)} onPointerUp={end} onPointerCancel={end}
                 onKeyDown={event => {
                     if (!selected || selectedItem?.role === "base" || busy || comparing || !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
                     event.preventDefault(); const distance = event.shiftKey ? 10 : 1;
                     patch({ x: selected.x + (event.key === "ArrowLeft" ? -distance : event.key === "ArrowRight" ? distance : 0), y: selected.y + (event.key === "ArrowUp" ? -distance : event.key === "ArrowDown" ? distance : 0) });
                 }}><canvas ref={visibleCanvas} aria-label={t("图层合成预览")} />
                 {comparing && <div className="layer-editor-compare-view" style={{ clipPath: `inset(0 ${100 - comparison}% 0 0)` }}><canvas ref={comparisonCanvas} aria-label={t("初始布局预览")} /></div>}
+                {!comparing && hoveredItem && hovered && <div className="layer-editor-selection layer-editor-hover" style={{
+                    left: `${(hovered.x + hovered.width * hoverBounds.left) / group.size.width * 100}%`, top: `${(hovered.y + hovered.height * hoverBounds.top) / group.size.height * 100}%`,
+                    width: `${hovered.width * hoverBounds.width / group.size.width * 100}%`, height: `${hovered.height * hoverBounds.height / group.size.height * 100}%`,
+                }}><span>{label(hoveredItem, t, display)}</span></div>}
                 {!comparing && selected?.visible && selectedItem?.role !== "base" && <div className="layer-editor-selection" data-testid="layer-selection" style={{ left: `${(selected.x + selected.width * selectionBounds.left) / group.size.width * 100}%`, top: `${(selected.y + selected.height * selectionBounds.top) / group.size.height * 100}%`, width: `${selected.width * selectionBounds.width / group.size.width * 100}%`, height: `${selected.height * selectionBounds.height / group.size.height * 100}%` }}>
                     <span title={locale === "en-US" ? selectedItem?.name : undefined}>{selectedItem && label(selectedItem, t, display)}</span><div className="layer-editor-handle" role="button" aria-label={t("拖动缩放选中图层")} tabIndex={-1} onPointerDown={event => begin(event, "scale")} /></div>}
             </div> : <p className="layer-editor-muted">{t("底图原件或尺寸尚未就绪，未猜测画布尺寸。可查询原任务后继续。")}</p>}</div>
@@ -339,7 +357,13 @@ function SessionEditor({ document: result, value, onChange, onRefresh, onResume,
                 <label className="layer-editor-replace"><ImagePlus size={15} aria-hidden />{t("替换对象")}<input type="file" aria-label={t("替换对象")} accept="image/png,image/jpeg" disabled={busy} onChange={event => {
                     const file = event.target.files?.[0]; event.target.value = ""; if (file) replaceObject(file);
                 }} /></label>
-                {canEditWithAi && <button type="button" disabled={busy} onClick={editWithAi}><Sparkles size={15} aria-hidden />{t("带入 AI 修改")}</button>}
+                {canEditWithAi && selected.visible && <form className="layer-editor-object-prompt" onSubmit={event => { event.preventDefault(); editWithAi(); }}>
+                    <textarea rows={2} maxLength={800} aria-label={t("修改 {name}", { name: label(selectedItem, t, display) })} placeholder={t("描述要修改的内容，例如把包身改成酒红色")} value={objectPrompt} disabled={busy} onChange={event => {
+                        const prompt = event.currentTarget.value;
+                        setObjectPrompts(current => ({ ...current, [selectedItem.index]: prompt }));
+                    }} />
+                    <button type="submit" disabled={busy || !objectPrompt.trim()}><Sparkles size={15} aria-hidden />{t("打开改图草稿")}</button>
+                </form>}
             </div>}
             <footer className="layer-editor-canvas-status"><span>{group?.size ? `${group.size.width} × ${group.size.height} px` : t("等待底图尺寸")}{rendering ? t(" · 预览更新中") : ""}</span><span>{t("拖动移动 · 角点缩放 · 方向键微调")}</span></footer>
             {(renderIssues.length > 0 || savedCount < result.expectedOutputCount) && <div className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm text-destructive" aria-label={t("图片保存状态")}>
@@ -371,9 +395,9 @@ function SessionEditor({ document: result, value, onChange, onRefresh, onResume,
                         const ratio = Number(scalePercent) / 100;
                         if (Number.isFinite(ratio) && ratio >= 0.01 && ratio <= 100) { patch(scaleLayerStudioEdit(selected, Math.max(1, selected.width * ratio), Math.max(1, selected.height * ratio))); setScalePercent("100"); }
                     }}>{t("应用缩放")}</button></div>
-                </fieldset></details><div className="layer-editor-actions"><button type="button" disabled={busy} onClick={() => group && commit(moveLayerStudioOrder(edit, group, selected.index, 1))}>{t("上移一层")}</button><button type="button" disabled={busy} onClick={() => group && commit(moveLayerStudioOrder(edit, group, selected.index, -1))}>{t("下移一层")}</button><button type="button" disabled={busy || !group?.size} onClick={() => {
+                </fieldset></details><details className="layer-editor-object-menu"><summary><Ellipsis size={18} aria-hidden />{t("更多对象操作")}</summary><div className="layer-editor-actions"><button type="button" disabled={busy} onClick={() => group && commit(moveLayerStudioOrder(edit, group, selected.index, 1))}>{t("上移一层")}</button><button type="button" disabled={busy} onClick={() => group && commit(moveLayerStudioOrder(edit, group, selected.index, -1))}>{t("下移一层")}</button><button type="button" disabled={busy || !group?.size} onClick={() => {
                     if (!group?.size) return; const rect = initialLayerStudioRect(selectedItem, group.size, dimensions); if (rect) patch(rect); setScalePercent("100");
-                }}>{t("复位位置")}</button></div></> : <p className="layer-editor-muted">{t("尺寸尚未就绪，暂不可调整。")}</p>}
+                }}>{t("复位位置")}</button></div></details></> : <p className="layer-editor-muted">{t("尺寸尚未就绪，暂不可调整。")}</p>}
                 <OcrDetails item={selectedItem} />
             </div>}
         </aside></div>

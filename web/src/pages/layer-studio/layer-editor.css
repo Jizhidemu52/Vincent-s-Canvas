@@ -190,6 +190,14 @@
     overflow: hidden;
     text-overflow: ellipsis;
 }
+.layer-editor-hover {
+    border-style: dashed;
+    border-width: 1px;
+}
+.layer-editor-hover > span {
+    background: var(--le-stage-bar);
+    color: var(--le-stage-text);
+}
 .layer-editor-handle {
     position: absolute;
     right: -7px;
@@ -246,6 +254,30 @@
 .layer-editor-object-tools .layer-editor-replace:hover {
     background: var(--le-stage-line);
     border-color: transparent;
+}
+.layer-editor-object-prompt {
+    display: flex;
+    flex: 1 1 100%;
+    align-items: end;
+    gap: 6px;
+    padding: 6px;
+    border-top: 1px solid var(--le-stage-line);
+}
+.layer-editor-object-prompt textarea {
+    width: 100%;
+    min-width: 100px;
+    padding: 5px 8px;
+    border: 1px solid var(--le-stage-line);
+    border-radius: 6px;
+    background: var(--le-stage);
+    font: inherit;
+    resize: vertical;
+}
+.layer-editor-object-prompt textarea::placeholder {
+    color: var(--le-stage-muted);
+}
+.layer-editor-object-prompt button:not(:disabled) {
+    border-color: var(--le-stage-line);
 }
 .layer-editor-replace {
     position: relative;
@@ -404,6 +436,17 @@
     padding: 0;
     margin: 0;
     min-width: 0;
+}
+.layer-editor-object-menu > summary {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: fit-content;
+    cursor: pointer;
+    color: var(--le-muted);
+}
+.layer-editor-object-menu .layer-editor-actions {
+    padding-top: 8px;
 }
 .layer-editor-precision > summary {
     cursor: pointer;

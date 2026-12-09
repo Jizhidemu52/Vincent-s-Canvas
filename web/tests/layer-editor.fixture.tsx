@@ -4,6 +4,8 @@ import { LayerStudioEditor, type LayerStudioEditDocument } from "../src/pages/la
 import type { LayerStudioResultDocument } from "../../shared/layer-studio";
 import { useUserStore } from "../src/stores/use-user-store";
 import { useThemeStore } from "../src/stores/use-theme-store";
+import { useModuleStore } from "../src/stores/use-module-store";
+import { consumeDesignHandoff } from "../src/lib/design-handoff";
 import { deploymentFeatures } from "../src/lib/deployment-features";
 import "../src/styles/globals.css";
 
@@ -73,6 +75,11 @@ function Fixture() {
         failRead: () => { fail = true; setResult({ ...fixture, items: fixture.items.map(item => ({ ...item, sha256: undefined })) }); },
         switchOwner: () => useUserStore.setState({ user: { ...user, id: "synthetic-owner-b" } as never }),
         dark: () => useThemeStore.getState().setTheme("dark"),
+        enableObjectAi: () => useModuleStore.setState(state => ({ flags: { ...state.flags, "image-edit": true } })),
+        readObjectDraft: (token: string) => {
+            useModuleStore.setState(state => ({ flags: { ...state.flags, "image-edit": true } }));
+            return consumeDesignHandoff(token, "image-edit");
+        },
     } });
     return <main style={{ maxWidth: 1280, margin: "20px auto", padding: 12, fontFamily: "Arial, Microsoft YaHei, sans-serif" }}><h1 style={{ fontSize: 16, marginBottom: 12 }}>本地合成验证 · 非模型实测</h1><LayerStudioEditor document={result} value={value} onChange={change} /></main>;
 }
