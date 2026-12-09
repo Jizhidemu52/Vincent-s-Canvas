@@ -14,18 +14,18 @@ test("每个导航板块都有可加载的视频和对应步骤", async ({ reque
     }
 });
 
-test("对象编辑标题旁可以直接播放三个操作视频", async ({ page, api }, info) => {
+test("图片拆层与改图标题旁可以直接播放四个操作视频", async ({ page, api }, info) => {
     await page.setViewportSize({ width: 1440, height: 920 });
     await page.goto("/layer-studio");
     const header = page.locator(".layer-studio-workbench > header");
-    const entry = header.getByRole("button", { name: "对象编辑操作教学", exact: true });
+    const entry = header.getByRole("button", { name: "图片拆层与改图操作教学", exact: true });
     await expect(entry).toBeInViewport();
     await entry.click();
-    const player = page.getByRole("dialog", { name: "对象编辑操作教学", exact: true });
-    const chapters = player.getByRole("navigation", { name: "对象编辑视频章节" });
-    await expect(chapters.getByRole("button")).toHaveCount(3);
+    const player = page.getByRole("dialog", { name: "图片拆层与改图操作教学", exact: true });
+    const chapters = player.getByRole("navigation", { name: "图片拆层与改图视频章节" });
+    await expect(chapters.getByRole("button")).toHaveCount(4);
     await page.screenshot({ path: info.outputPath("object-editing-video-chapters.png") });
-    for (const clip of clips.filter(clip => clip.label === "对象编辑")) {
+    for (const clip of clips.filter(clip => clip.label === "图片拆层与改图")) {
         await chapters.getByRole("button", { name: clip.title, exact: true }).click();
         const video = player.locator("video");
         await expect(video).toHaveAttribute("src", `/tutorials/${clip.id}.mp4`);

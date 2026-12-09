@@ -78,18 +78,18 @@ test("home and desktop/mobile navigation retire image generation and use the Dou
     await expect(page.getByRole("link", { name: "图像生成", exact: true })).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "图片编辑", exact: true })).toBeVisible();
     await expect(nav.getByRole("button", { name: "图像工具", exact: true })).toHaveAttribute("aria-expanded", "true");
-    await expect(nav.getByRole("link", { name: "对象编辑", exact: true })).toHaveAttribute("href", "/layer-studio");
+    await expect(nav.getByRole("link", { name: "图片拆层与改图", exact: true })).toHaveAttribute("href", "/layer-studio");
     await expect(nav.getByRole("link", { name: "图层拆分与图片生成", exact: true })).toHaveCount(0);
     await page.screenshot({ path: resolve(output, "navigation-desktop.png"), fullPage: true, animations: "disabled" });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole("button", { name: "打开导航菜单", exact: true }).click();
     const drawer = page.getByRole("dialog", { name: "功能模块", exact: true });
     await expect(drawer.getByRole("button", { name: "图像工具", exact: true })).toHaveAttribute("aria-expanded", "true");
-    await expect(drawer.getByRole("link", { name: "对象编辑", exact: true })).toBeVisible();
+    await expect(drawer.getByRole("link", { name: "图片拆层与改图", exact: true })).toBeVisible();
     await expect(drawer.getByRole("link", { name: "图像生成", exact: true })).toHaveCount(0);
     await drawer.screenshot({ path: resolve(output, "navigation-mobile.png"), animations: "disabled" });
-    await drawer.getByRole("link", { name: "对象编辑", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "对象编辑", exact: true })).toBeVisible();
+    await drawer.getByRole("link", { name: "图片拆层与改图", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "图片拆层与改图", exact: true })).toBeVisible();
     await noTopTaskStrip(page);
     expect(fixture.api.submissions).toHaveLength(0);
 });
@@ -161,7 +161,7 @@ test("image editing right-side history retains legacy local and cloud image-gene
 test("Doubao partial 1-of-2 results show one save warning, block export and recover the original task only", async ({ page, fixture }) => {
     fixture.partial = true;
     await page.goto("/layer-studio");
-    await expect(page.getByRole("heading", { name: "对象编辑", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "图片拆层与改图", exact: true })).toBeVisible();
     await workspace(page).getByLabel("上传参考图片", { exact: true }).setInputFiles({ name: "original.png", mimeType: "image/png", buffer: IMAGE });
     await workspace(page).getByRole("button", { name: "开始拆分", exact: true }).click();
     const results = resultArea(page), warning = results.getByLabel("图片保存状态", { exact: true });

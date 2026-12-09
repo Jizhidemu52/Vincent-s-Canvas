@@ -1,7 +1,8 @@
 /** Layer Studio display copy. Source prompts, OCR, documents and image bytes are never rewritten. */
 const enLayerStudio: Record<string, string> = {
-    "对象编辑": "Object Editor",
-    "上传图片，点选对象后直接调整。": "Upload an image and select an object to edit it.",
+    "图片拆层与改图": "Image Layers & Editing",
+    "操作视频": "Video tutorials",
+    "拆开背景和物体，单独移动、替换或改图。": "Separate the background and objects, then move, replace, or edit each object.",
     "撤销": "Undo",
     "展开画布": "Expand canvas",
     "显示创作设置": "Show creation settings",
@@ -107,8 +108,10 @@ const enLayerStudio: Record<string, string> = {
     "支持 1K、1.5K 或 2K。方图用 1:1，横版用 16:9，竖版用 9:16，也可输入精确像素。": "Pick 1K, 1.5K, or 2K. Use 1:1 for square, 16:9 for landscape, or 9:16 for portrait, or enter exact pixels.",
     "参考图最多 10 张。背景可选自动、不透明或透明；透明结果以 PNG 导出。": "Use up to 10 reference images. Choose an automatic, opaque, or transparent background. Transparent output uses PNG.",
     "选中对象后可移动、缩放、隐藏或替换，也可在改图草稿里写明 HEX 色值和字体要求。完成后可导出合成 PNG 或分层 PSD。": "Select an object to move, resize, hide, or replace it. You can specify a hex color or font in the edit draft. Export a composite PNG or a layered PSD.",
-    "图片编辑里的 4K、8K 和视觉思考选项随可用配置显示。": "The image editor displays 4K, 8K, and visual thinking settings when available.",
-    "待接入本页：硬蒙版、可编辑 SVG、联网搜索、多轮角色一致性、设计风格复用、自动光影调整与超分辨率放大。": "Pending on this page: hard masks, editable SVG, web search, multi-turn character consistency, reusable styles, automatic relighting, and super-resolution upscaling.",
+    "图片编辑负责整图生成与改图。可用配置支持透明背景、视觉思考及最高 8K 出图。": "Use Image Editing to create or edit a whole image. Available options include transparent backgrounds, visual thinking, and up to 8K output.",
+    "对话改图可沿用上一张图继续修改。多轮的角色一致性以实际结果为准。": "Use Image Chat to continue editing the last image. Review character consistency in each result.",
+    "高清放大处理已有图片；图片转矢量图用于将原图转换成 SVG 路径。": "Use Upscale for existing images and Vectorize to convert an image to SVG paths.",
+    "本页待接入硬蒙版、分层可编辑 SVG、联网搜索、设计风格复用和自动光影调整。": "Hard masks, layered editable SVG, web search, reusable styles, and automatic relighting are pending on this page.",
     "已提交任务的提示词、参数与原件可在账号历史跨浏览器查看。未提交输入与编辑位置保存在此浏览器；刷新只查询既有任务，不会重新生成。": "Submitted prompts, parameters, and originals are available in account history across browsers. Unsubmitted inputs and layer positions stay in this browser. Refreshing only checks existing tasks; it does not generate again.",
     "正在读取独立工作区…": "Loading the independent workspace…",
     "重试读取": "Retry loading",

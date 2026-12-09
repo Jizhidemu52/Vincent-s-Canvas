@@ -124,7 +124,7 @@ function LayerStudioPane({ ownerId }: { ownerId: string }) {
     if (!ready) return <div className="p-5 text-sm" role={error ? "alert" : "status"}>{error ? layerStudioUiMessage(error) : t("正在读取独立工作区…")}{error && <button type="button" className={smallButton} onClick={workspace.retryRead}>{t("重试读取")}</button>}</div>;
     return <div className="layer-studio-workbench flex h-full min-h-0 flex-col">
         <header className="flex shrink-0 items-center gap-3 border-b border-border px-6 py-4">
-            <Layers3 className="size-6 shrink-0 text-primary" /><div className="min-w-0 flex-1"><h1 className="text-[28px] font-semibold leading-tight">{t(LAYER_STUDIO_LABEL)}</h1><p className="mt-1 text-[13px] text-muted-foreground">{t("上传图片，点选对象后直接调整。")}</p></div>
+            <Layers3 className="size-6 shrink-0 text-primary" /><div className="min-w-0 flex-1"><h1 className="text-[28px] font-semibold leading-tight">{t(LAYER_STUDIO_LABEL)}</h1><p className="mt-1 text-[13px] text-muted-foreground">{t("拆开背景和物体，单独移动、替换或改图。")}</p></div>
             <TutorialButton topic="layer-studio" label={LAYER_STUDIO_LABEL} caption="操作视频" />
         </header>
         <MobileWorkbenchSwitch pane={pane} onChange={showPane} />
@@ -147,8 +147,12 @@ function LayerStudioPane({ ownerId }: { ownerId: string }) {
                             <p>{t("参考图最多 10 张。背景可选自动、不透明或透明；透明结果以 PNG 导出。")}</p>
                         </>}
                         <p>{t("选中对象后可移动、缩放、隐藏或替换，也可在改图草稿里写明 HEX 色值和字体要求。完成后可导出合成 PNG 或分层 PSD。")}</p>
-                        <p>{t("图片编辑里的 4K、8K 和视觉思考选项随可用配置显示。")}</p>
-                        <p>{t("待接入本页：硬蒙版、可编辑 SVG、联网搜索、多轮角色一致性、设计风格复用、自动光影调整与超分辨率放大。")}</p>
+                        <ul className="list-disc space-y-1 pl-4">
+                            <li>{t("图片编辑负责整图生成与改图。可用配置支持透明背景、视觉思考及最高 8K 出图。")}</li>
+                            <li>{t("对话改图可沿用上一张图继续修改。多轮的角色一致性以实际结果为准。")}</li>
+                            <li>{t("高清放大处理已有图片；图片转矢量图用于将原图转换成 SVG 路径。")}</li>
+                        </ul>
+                        <p>{t("本页待接入硬蒙版、分层可编辑 SVG、联网搜索、设计风格复用和自动光影调整。")}</p>
                     </div>
                 </details>
                 <section className="space-y-2" aria-label={t("参考图片")} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); void addFiles(Array.from(event.dataTransfer.files)); }}>

@@ -273,7 +273,7 @@ function SessionEditor({ document: result, value, onChange, onRefresh, onResume,
         const name = label(selectedItem, t, display);
         const { prepareDesignHandoff } = await import("@/lib/design-handoff");
         const href = await prepareDesignHandoff("image-edit", { id: stored.storageKey, name, dataUrl: "", storageKey: stored.storageKey,
-            type: stored.mimeType, width: stored.width, height: stored.height, bytes: stored.bytes }, { version: 1, sourceScene: "对象编辑",
+            type: stored.mimeType, width: stored.width, height: stored.height, bytes: stored.bytes }, { version: 1, sourceScene: "图片拆层与改图",
             requirements: ["参考图是从原画面拆出的独立对象。仅按修改指令编辑该对象，保留未指定改动的细节与布局。输出独立对象并保留透明区域。"] }, prompt);
         sessionMedia.assertCurrent(); signal.throwIfAborted(); window.location.assign(href);
     });
