@@ -284,6 +284,8 @@ test("adding image models preserves the first ten settings and leaves new costs 
         expect(panel.writes[0].models.slice(0, 10)).toEqual(previous);
         expect(panel.writes[0].models.slice(10)).toEqual([
             { modelId: "mai-image-2.7-flash", enabled: true, creditCost: 0, rmbCost: 0, concurrencyLimit: 2 },
+            { modelId: "gemini-3-pro-image-preview-official", enabled: true, creditCost: 0, rmbCost: 0, concurrencyLimit: 2 },
+            { modelId: "gemini-nano-banana-3", enabled: true, creditCost: 0, rmbCost: 0, concurrencyLimit: 2 },
             { modelId: "qwen-image-3.0", enabled: true, creditCost: 0, rmbCost: 0, concurrencyLimit: 2 },
             { modelId: "seedream-5-5", enabled: false, creditCost: 0, rmbCost: 0, concurrencyLimit: 2 },
             { modelId: "gemini-4-carbon", enabled: true, creditCost: 0, rmbCost: 0, concurrencyLimit: 2 },

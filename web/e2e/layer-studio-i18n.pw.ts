@@ -76,7 +76,7 @@ async function storedWorkspace(page: Page) {
 
 test("English display translates layer content while Chinese, source data and canvas pixels remain exact", async ({ page, studio }, testInfo) => {
     await page.goto("/layer-studio");
-    await expect(pane(page).getByRole("heading", { name: "豆包生图", exact: true })).toBeVisible();
+    await expect(pane(page).getByRole("heading", { name: "对象编辑", exact: true })).toBeVisible();
     await pane(page).getByLabel("上传参考图片", { exact: true }).setInputFiles({ name: "原始毛衫.png", mimeType: "image/png", buffer: IMAGE });
     await pane(page).getByRole("textbox", { name: "拆分说明", exact: true }).fill(sourcePrompt);
     await pane(page).getByLabel("请求文字 OCR", { exact: true }).check();
@@ -97,7 +97,7 @@ test("English display translates layer content while Chinese, source data and ca
     const sourcePixels = await pane(page).locator("canvas").evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
 
     await page.getByTestId("language-switch").click();
-    await expect(pane(page).getByRole("heading", { name: "Doubao Image Studio", exact: true })).toBeVisible();
+    await expect(pane(page).getByRole("heading", { name: "Object Editor", exact: true })).toBeVisible();
     await expect(pane(page).getByTestId("display-translation-preview")).toContainText(translations[sourcePrompt]);
     await expect(pane(page).locator(".layer-editor-inspector h4")).toHaveText("Knitted lettering layer");
     await expect(pane(page).locator(".layer-editor-inspector")).toContainText("Preserve the original knitting and embroidery details");
@@ -120,7 +120,7 @@ test("English display translates layer content while Chinese, source data and ca
     await page.screenshot({ path: testInfo.outputPath("layer-studio-en.png"), fullPage: true });
 
     await page.getByTestId("language-switch").click();
-    await expect(pane(page).getByRole("heading", { name: "豆包生图", exact: true })).toBeVisible();
+    await expect(pane(page).getByRole("heading", { name: "对象编辑", exact: true })).toBeVisible();
     await expect(pane(page).getByTestId("display-translation-preview")).toHaveCount(0);
     await expect(pane(page).locator("[data-display-translation]")).toHaveCount(0);
     expect(await pane(page).innerText()).toBe(chineseText);

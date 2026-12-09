@@ -14,7 +14,10 @@ import {
     renderLayerStudioComposition, scaleLayerStudioEdit, updateLayerStudioEdit, validLayerStudioSize,
     type LayerStudioEditDocument, type LayerStudioLayerEdit, type LayerStudioSize,
 } from "./layer-composition";
-import { createLayerStudioMedia, layerStudioFileName } from "./layer-editor-media";
+import { createLayerStudioMedia, layerStudioEditedItem, layerStudioFileName } from "./layer-editor-media";
+import { saveLayerStudioReference } from "./page-reference";
+import { useModuleEnabled } from "@/stores/use-module-store";
+import { uploadImage } from "@/services/image-storage";
 import "./layer-editor.css";
 
 export type { LayerStudioEditDocument } from "./layer-composition";
@@ -93,6 +96,11 @@ function SessionEditor({ document: result, value, onChange, onRefresh, onResume,
     const [busy, setBusy] = useState(false);
     const [psdProgress,setPsdProgress]=useState("");
     const [lockAspect, setLockAspect] = useState(true);
+    const [comparison, setComparison] = useState<number | null>(null);
+    const comparisonCanvas = useRef<HTMLCanvasElement>(null);
+    const [undo, setUndo] = useState<LayerStudioEditDocument[]>([]);
+    const canEditWithAi = useModuleEnabled("image-edit");
+    const [objectsOpen, setObjectsOpen] = useState(false);
     const [reload, setReload] = useState(0);
     const [scalePercent, setScalePercent] = useState("100");
     const visibleCanvas = useRef<HTMLCanvasElement>(null);
@@ -105,11 +113,19 @@ function SessionEditor({ document: result, value, onChange, onRefresh, onResume,
     const group = groups.find(candidate => candidate.index === groupIndex) || groups[0];
     const selectedItem = group?.items.find(item => item.index === edit.selectedIndex);
     const selected = edit.layers.find(layer => layer.index === selectedItem?.index);
-    const gesture = useRef<{ id: number; kind: "move" | "scale"; x: number; y: number; start: LayerStudioLayerEdit } | null>(null);
+    const gesture = useRef<{ id: number; kind: "move" | "scale"; x: number; y: number; start: LayerStudioLayerEdit; before: LayerStudioEditDocument } | null>(null);
     const operation = useRef<AbortController | null>(null);
     const assertOwner = () => { if (currentOwner() !== owner) throw new Error("员工会话已变化，已停止图层操作"); };
-    const commit = (next: LayerStudioEditDocument) => {
-        assertOwner(); setLocal(next); editRef.current = next; onChangeRef.current(next); setNotice("");
+    const commit = (next: LayerStudioEditDocument, before = editRef.current) => {
+        assertOwner();
+        if (JSON.stringify(before.layers) !== JSON.stringify(next.layers)) setUndo(previous => [...previous.slice(-29), before]);
+        setLocal(next); editRef.current = next; onChangeRef.current(next); setNotice("");
+    };
+    const restore = () => {
+        const previous = undo.at(-1);
+        if (!previous) return;
+        assertOwner(); setUndo(undo.slice(0, -1)); setLocal(previous); editRef.current = previous; onChangeRef.current(previous);
+        setGroupIndex(result.items.find(item => item.index === previous.selectedIndex)?.groupIndex ?? groupIndex);
     };
     useEffect(() => {
         const next = createLayerStudioEditDocument(result, value || editRef.current, dimensions);
@@ -146,7 +162,7 @@ function SessionEditor({ document: result, value, onChange, onRefresh, onResume,
         const controller = new AbortController();
         const scratch = window.document.createElement("canvas");
         setRendering(true);
-        void renderLayerStudioComposition(scratch, result, edit, group, media.readImage, {
+        void renderLayerStudioComposition(scratch, result, edit, group, (item, signal) => media.readImage(layerStudioEditedItem(item, edit.layers.find(layer => layer.index === item.index)?.replacement), signal), {
             signal: controller.signal, allowPartial: true, scale: Math.min(1, 1200 / Math.max(group.size.width, group.size.height)),
         }).then(({ unavailable }) => {
             if (controller.signal.aborted) return;
@@ -159,6 +175,20 @@ function SessionEditor({ document: result, value, onChange, onRefresh, onResume,
         return () => controller.abort();
     }, [result, edit, group, media, reload]);
 
+    const comparing = comparison !== null;
+    useEffect(() => {
+        const canvas = comparisonCanvas.current;
+        if (!comparing || !canvas || !group?.size || !media) return;
+        const controller = new AbortController();
+        const original = createLayerStudioEditDocument(result, undefined, dimensions);
+        void renderLayerStudioComposition(canvas, result, original, group, media.readImage, {
+            signal: controller.signal, scale: Math.min(1, 1200 / Math.max(group.size.width, group.size.height)),
+        }).catch(error => {
+            if (!controller.signal.aborted) { setComparison(null); setFailure(errorText(error)); }
+        });
+        return () => controller.abort();
+    }, [comparing, group, media, result, dimensions]);
+
     const patch = (changes: Partial<LayerStudioLayerEdit>) => {
         if (!selected) return;
         try { commit(updateLayerStudioEdit(editRef.current, selected.index, changes)); }
@@ -166,13 +196,14 @@ function SessionEditor({ document: result, value, onChange, onRefresh, onResume,
     };
     const select = (item: LayerStudioItem) => { setScalePercent("100"); commit({ ...editRef.current, selectedIndex: item.index }); };
     const begin = (event: ReactPointerEvent<HTMLDivElement>, kind: "move" | "scale") => {
-        if (event.button !== 0 || busy || !group?.size || !stage.current) return;
+        if (event.button !== 0 || busy || comparing || gesture.current || !group?.size || !stage.current) return;
         const point = layerStudioPoint(event, stage.current.getBoundingClientRect(), group.size);
-        const item = kind === "scale" ? selectedItem : hitLayerStudioItem(group, editRef.current, point);
+        const item = kind === "scale" ? selectedItem : hitLayerStudioItem(group, editRef.current, point, (candidate, layer, u, v) =>
+            candidate.role !== "base" && Boolean(media?.opaqueAt(layerStudioEditedItem(candidate, layer.replacement), u, v)));
         const layer = editRef.current.layers.find(candidate => candidate.index === item?.index);
         if (!item || !layer) return;
         event.preventDefault(); event.stopPropagation(); select(item);
-        gesture.current = { id: event.pointerId, kind, ...point, start: { ...layer } };
+        gesture.current = { id: event.pointerId, kind, ...point, start: { ...layer }, before: editRef.current };
         stage.current.setPointerCapture(event.pointerId); stage.current.focus();
     };
     const move = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -191,10 +222,12 @@ function SessionEditor({ document: result, value, onChange, onRefresh, onResume,
         catch (error) { setFailure(errorText(error)); }
     };
     const end = (event: ReactPointerEvent<HTMLDivElement>) => {
-        if (gesture.current?.id !== event.pointerId) return;
+        const active = gesture.current;
+        if (active?.id !== event.pointerId) return;
         gesture.current = null;
         if (stage.current?.hasPointerCapture(event.pointerId)) stage.current.releasePointerCapture(event.pointerId);
-        commit(editRef.current);
+        if (event.type === "pointercancel") { setLocal(active.before); editRef.current = active.before; return; }
+        commit(editRef.current, active.before);
     };
     const reset = () => {
         if (!group) return;
@@ -211,11 +244,40 @@ function SessionEditor({ document: result, value, onChange, onRefresh, onResume,
         catch (error) { if (currentOwner() === owner) setFailure(errorText(error)); }
         finally { if (operation.current === controller) operation.current = null; if (currentOwner() === owner) setBusy(false); }
     };
+    const editedReader = (sessionMedia: NonNullable<typeof media>) => (item: LayerStudioItem, signal?: AbortSignal) =>
+        sessionMedia.readImage(layerStudioEditedItem(item, editRef.current.layers.find(layer => layer.index === item.index)?.replacement), signal);
+    const replaceObject = (file: File) => void run(async (sessionMedia, signal) => {
+        if (!selectedItem || selectedItem.role !== "layer" || selectedItem.state !== "saved") return;
+        const ownerId = useUserStore.getState().user?.id;
+        if (!ownerId) throw new Error("当前账号不可保存替换素材");
+        if (!/\.(?:png|jpe?g)$/i.test(file.name) || (file.type && !["image/png", "image/jpeg"].includes(file.type))) throw new Error("请选择 PNG 或 JPEG 对象素材");
+        const saved = await saveLayerStudioReference(file, ownerId, sessionMedia.assertCurrent);
+        signal.throwIfAborted(); sessionMedia.assertCurrent();
+        const image = await sessionMedia.readImage(layerStudioEditedItem(selectedItem, saved), signal);
+        const width = image.width, height = image.height; image.dispose();
+        const current = editRef.current.layers.find(layer => layer.index === selectedItem.index);
+        if (!current) return;
+        const ratio = Math.min(current.width / width, current.height / height);
+        commit(updateLayerStudioEdit(editRef.current, current.index, { ...scaleLayerStudioEdit(current, width * ratio, height * ratio), replacement: { id: saved.id, sha256: saved.sha256 }, visible: true }));
+    });
+    const editWithAi = () => void run(async (sessionMedia, signal) => {
+        if (!selectedItem || !selected || selectedItem.role !== "layer") return;
+        const blob = await sessionMedia.readOriginal(layerStudioEditedItem(selectedItem, selected.replacement), signal);
+        if (blob.size > 20 * 1024 * 1024) throw new Error("对象素材超过 20 MiB，请压缩副本后再用 AI 修改");
+        const stored = await uploadImage(blob);
+        sessionMedia.assertCurrent(); signal.throwIfAborted();
+        const name = label(selectedItem, t, display);
+        const { prepareDesignHandoff } = await import("@/lib/design-handoff");
+        const href = await prepareDesignHandoff("image-edit", { id: stored.storageKey, name, dataUrl: "", storageKey: stored.storageKey,
+            type: stored.mimeType, width: stored.width, height: stored.height, bytes: stored.bytes }, { version: 1, sourceScene: "对象编辑",
+            requirements: ["仅修改参考图中的当前对象。保留指定区域以外的外观、轮廓及构图，输出独立对象。"] });
+        sessionMedia.assertCurrent(); signal.throwIfAborted(); window.location.assign(href);
+    });
     const exportPng = () => void run(async (sessionMedia, signal) => {
         if (!group) return;
         const canvas = window.document.createElement("canvas");
         try {
-            await renderLayerStudioComposition(canvas, result, editRef.current, group, sessionMedia.readImage, { signal });
+            await renderLayerStudioComposition(canvas, result, editRef.current, group, editedReader(sessionMedia), { signal });
             const blob = await layerStudioPngBlob(canvas, signal); sessionMedia.assertCurrent();
             sessionMedia.download(blob, `图层合成-${result.taskId.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 80)}-组${group.index + 1}.png`);
             setNotice("PNG 已交给浏览器下载；透明区域已保留，原件未修改。");
@@ -225,7 +287,7 @@ function SessionEditor({ document: result, value, onChange, onRefresh, onResume,
         if(!group)return;
         try{
             const {exportLayerStudioPsd}=await import("./layer-psd");
-            const blob=await exportLayerStudioPsd(result,editRef.current,group,sessionMedia.readImage,signal,(n,total)=>setPsdProgress(n+"/"+total));
+            const blob=await exportLayerStudioPsd(result,editRef.current,group,editedReader(sessionMedia),signal,(n,total)=>setPsdProgress(n+"/"+total));
             sessionMedia.assertCurrent();
             sessionMedia.download(blob,"图层-"+result.taskId.replace(/[^a-zA-Z0-9_-]/g,"_").slice(0,80)+"-"+(group.index+1)+".psd");
             setNotice("PSD 已导出，图层可分别编辑。");
@@ -240,12 +302,15 @@ function SessionEditor({ document: result, value, onChange, onRefresh, onResume,
     const refreshOriginals = () => void run(async () => { await onRefresh?.(); setReload(value => value + 1); });
     const resumeOriginals = () => void run(async () => { await onResume?.(); setReload(value => value + 1); });
     const positionKnown = selectedItem && group?.size && (selectedItem.role !== "layer" || layerStudioBoxRect(selectedItem.boundingBox, group.size));
+    const editableObject = selectedItem?.role === "layer" && selectedItem.state === "saved" && selected;
     return <section className="layer-editor" data-theme={theme} aria-label={t("图层重组编辑器")}>
-        <header className="layer-editor-toolbar"><div><h3>{t("图层重组")}</h3><p>{t("已保存 {saved} / {total} 个原件 · 调整不会改动原图", { saved: savedCount, total: result.expectedOutputCount })}</p></div>
+        <header className="layer-editor-toolbar"><div><h3>{t("编辑对象")}</h3><p>{t("已保存 {saved} / {total} 个原件 · 调整不会改动原图", { saved: savedCount, total: result.expectedOutputCount })}</p></div>
             <div className="layer-editor-actions">{groups.length > 1 && <label>{t("结果组 ")}<Select aria-label={t("结果组")} className="min-w-28" value={group?.index} onChange={value => {
                 const next = groups.find(candidate => candidate.index === value);
                 if (next) { setGroupIndex(next.index); commit({ ...edit, selectedIndex: next.items[0]?.index ?? null }); }
             }} options={groups.map(candidate => ({ value: candidate.index, label: t("第 {index} 组", { index: candidate.index + 1 }) }))} /></label>}
+                <button type="button" disabled={busy || !undo.length} onClick={restore}>{t("撤销")}</button>
+                <button type="button" disabled={busy || !canExport} aria-pressed={comparing} onClick={() => setComparison(comparing ? null : 50)}>{t("布局对比")}</button>
                 <button type="button" onClick={reset} disabled={busy || !group?.size}>{t("复位当前组")}</button>
                 <button type="button" className="layer-editor-primary" onClick={exportPng} disabled={busy || !canExport}>{busy ? t("处理中…") : t("导出合成 PNG")}</button>
                 <button type="button" onClick={exportPsd} disabled={busy||!canExport} title={!canExport?t("原件尚未全部保存，不能导出 PSD"):undefined}>{t("导出 PSD")}{psdProgress?" "+psdProgress:""}</button></div>
@@ -257,13 +322,24 @@ function SessionEditor({ document: result, value, onChange, onRefresh, onResume,
                 role="application" aria-label={t("图层画布，方向键移动选中图层，Shift 加速")} tabIndex={0}
                 onPointerDown={event => begin(event, "move")} onPointerMove={move} onPointerUp={end} onPointerCancel={end}
                 onKeyDown={event => {
-                    if (!selected || busy || !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
+                    if (!selected || selectedItem?.role === "base" || busy || comparing || !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
                     event.preventDefault(); const distance = event.shiftKey ? 10 : 1;
                     patch({ x: selected.x + (event.key === "ArrowLeft" ? -distance : event.key === "ArrowRight" ? distance : 0), y: selected.y + (event.key === "ArrowUp" ? -distance : event.key === "ArrowDown" ? distance : 0) });
                 }}><canvas ref={visibleCanvas} aria-label={t("图层合成预览")} />
-                {selected?.visible && <div className="layer-editor-selection" data-testid="layer-selection" style={{ left: `${selected.x / group.size.width * 100}%`, top: `${selected.y / group.size.height * 100}%`, width: `${selected.width / group.size.width * 100}%`, height: `${selected.height / group.size.height * 100}%` }}>
+                {comparing && <div className="layer-editor-compare-view" style={{ clipPath: `inset(0 ${100 - comparison}% 0 0)` }}><canvas ref={comparisonCanvas} aria-label={t("初始布局预览")} /></div>}
+                {!comparing && selected?.visible && selectedItem?.role !== "base" && <div className="layer-editor-selection" data-testid="layer-selection" style={{ left: `${selected.x / group.size.width * 100}%`, top: `${selected.y / group.size.height * 100}%`, width: `${selected.width / group.size.width * 100}%`, height: `${selected.height / group.size.height * 100}%` }}>
                     <span title={locale === "en-US" ? selectedItem?.name : undefined}>{selectedItem && label(selectedItem, t, display)}</span><div className="layer-editor-handle" role="button" aria-label={t("拖动缩放选中图层")} tabIndex={-1} onPointerDown={event => begin(event, "scale")} /></div>}
             </div> : <p className="layer-editor-muted">{t("底图原件或尺寸尚未就绪，未猜测画布尺寸。可查询原任务后继续。")}</p>}</div>
+            {comparison !== null && <label className="layer-editor-compare"><span>{t("初始布局")}</span><input type="range" min="0" max="100" value={comparison} aria-label={t("初始与当前布局对比")} onChange={event => setComparison(Number(event.target.value))} /><span>{t("当前布局")}</span></label>}
+            <button type="button" className="layer-editor-mobile-objects" aria-expanded={objectsOpen} onClick={() => setObjectsOpen(value => !value)}>{t(objectsOpen ? "收起对象列表" : "查看对象列表")}</button>
+            {editableObject && !comparing && <div className="layer-editor-object-tools">
+                <strong>{label(selectedItem, t, display)}</strong>
+                <button type="button" disabled={busy} onClick={() => patch({ visible: !selected.visible })}>{t(selected.visible ? "从画面移除" : "恢复对象")}</button>
+                <label className="layer-editor-replace">{t("替换对象")}<input type="file" aria-label={t("替换对象")} accept="image/png,image/jpeg" disabled={busy} onChange={event => {
+                    const file = event.target.files?.[0]; event.target.value = ""; if (file) replaceObject(file);
+                }} /></label>
+                {canEditWithAi && <button type="button" disabled={busy} onClick={editWithAi}>{t("带入 AI 修改")}</button>}
+            </div>}
             <footer className="layer-editor-canvas-status"><span>{group?.size ? `${group.size.width} × ${group.size.height} px` : t("等待底图尺寸")}{rendering ? t(" · 预览更新中") : ""}</span><span>{t("拖动移动 · 角点缩放 · 方向键微调")}</span></footer>
             {(renderIssues.length > 0 || savedCount < result.expectedOutputCount) && <div className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm text-destructive" aria-label={t("图片保存状态")}>
                 <p>{savedCount < result.expectedOutputCount ? t(result.status === "persisting" ? "正在保存图片（{saved}/{total}）" : "部分图片保存失败（{saved}/{total}）", { saved: savedCount, total: result.expectedOutputCount }) : t("图片预览加载失败")}</p>
@@ -273,12 +349,13 @@ function SessionEditor({ document: result, value, onChange, onRefresh, onResume,
                     {renderIssues.some(issue => result.items.find(item => item.index === issue.index)?.state === "saved") && <button type="button" disabled={busy || recovering} onClick={() => { setFailure(""); setReload(value => value + 1); }}>{t("重新加载预览")}</button>}
                 </div>
             </div>}
-        </div><aside className="layer-editor-sidebar" aria-label={t("图层设置")}><h4>{t("图层 ")}<span>{group?.items.length || 0}</span></h4>
+        </div><aside className="layer-editor-sidebar" data-mobile-open={objectsOpen} aria-label={t("图层设置")}><h4>{t("图层 ")}<span>{group?.items.length || 0}</span></h4>
             <div className="layer-editor-list" role="list" aria-label={t("图层列表，最上方在最前景")}>{group && orderedLayerStudioItems(group, edit).reverse().map(item => {
                 const layer = edit.layers.find(candidate => candidate.index === item.index);
+                const thumbnail = media?.thumbnail(layerStudioEditedItem(item, layer?.replacement));
                 return <div className={`layer-editor-row${item.index === selectedItem?.index ? " is-selected" : ""}`} key={item.index} role="listitem">
                     <input type="checkbox" aria-label={t("显示 {name}", { name: label(item, t, display) })} checked={layer?.visible ?? true} disabled={!layer || busy} onChange={event => commit(updateLayerStudioEdit(edit, item.index, { visible: event.target.checked }))} />
-                    <button type="button" aria-pressed={item.index === selectedItem?.index} onClick={() => select(item)} className="layer-editor-select"><span title={locale === "en-US" ? item.name : undefined}>{label(item, t, display)}</span><small>{item.state === "saved" ? item.role === "base" ? t("底图原件") : t("已保存") : t("原件待保存")}</small></button>
+                    <button type="button" aria-pressed={item.index === selectedItem?.index} onClick={() => select(item)} className="layer-editor-select">{thumbnail && <img className="layer-editor-thumbnail" src={thumbnail} alt="" />}<span title={locale === "en-US" ? item.name : undefined}>{label(item, t, display)}</span><small>{item.state === "saved" ? item.role === "base" ? t("底图原件") : t("已保存") : t("原件待保存")}</small></button>
                     <Tooltip title={item.state !== "saved" ? t("原件保存后即可下载") : t("下载原始文件")}><button type="button" aria-label={t("下载 {name} 原件", { name: label(item, t, display) })} disabled={item.state !== "saved" || busy} onClick={() => downloadOriginal(item)}>↓</button></Tooltip>
                 </div>;
             })}</div>

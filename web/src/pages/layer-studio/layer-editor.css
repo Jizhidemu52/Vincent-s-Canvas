@@ -84,6 +84,9 @@
     padding: 16px 24px;
     border-bottom: 1px solid var(--le-line);
 }
+.layer-editor-mobile-objects {
+    display: none;
+}
 .layer-editor-toolbar p {
     font-size: 14px;
     color: var(--le-muted);
@@ -177,6 +180,49 @@
     cursor: nwse-resize;
     pointer-events: auto;
 }
+.layer-editor-compare-view {
+    position: absolute;
+    inset: 0;
+    background: inherit;
+}
+.layer-editor-object-tools,
+.layer-editor-compare {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-top: 12px;
+}
+.layer-editor-object-tools strong {
+    flex: 1 1 100%;
+    overflow-wrap: anywhere;
+}
+.layer-editor-replace {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    padding: 8px 12px;
+    min-height: 38px;
+    border: 1px solid var(--le-line);
+    border-radius: 8px;
+    background: var(--le-bg);
+    cursor: pointer;
+}
+.layer-editor-replace:focus-within {
+    outline: 2px solid var(--le-accent);
+}
+.layer-editor-replace input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    opacity: 0;
+    cursor: pointer;
+}
+.layer-editor-compare input {
+    flex: 1;
+    min-width: 60px;
+    accent-color: var(--le-accent);
+}
 .layer-editor-canvas-status {
     display: flex;
     flex-wrap: wrap;
@@ -221,14 +267,27 @@
     background: var(--le-tint);
 }
 .layer-editor button.layer-editor-select {
-    display: flex;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 8px;
     flex: 1;
-    flex-direction: column;
-    align-items: flex-start;
+    align-items: center;
+    text-align: left;
     min-width: 0;
     border: 0;
     background: transparent;
     padding: 4px;
+}
+.layer-editor-thumbnail {
+    grid-row: span 2;
+    width: 36px;
+    height: 36px;
+    background: var(--le-bg);
+    border-radius: 4px;
+}
+.layer-editor-select span,
+.layer-editor-select small {
+    grid-column: 2;
 }
 .layer-editor-select span {
     max-width: 100%;
@@ -420,6 +479,11 @@
         border-left: 0;
         border-top: 1px solid var(--le-line);
     }
+    .layer-editor-object-tools button,
+    .layer-editor-replace,
+    .layer-editor-compare input {
+        min-height: 44px;
+    }
     .layer-editor-stage-wrap {
         min-height: 180px;
     }
@@ -440,6 +504,8 @@
     }
 }
 @media (max-width: 767px) {
+    .layer-editor-mobile-objects { display: block; min-height: 44px; margin-top: 8px; }
+    .layer-editor-sidebar[data-mobile-open="false"] { display: none; }
     .layer-studio-workbench > header { padding: 8px 14px; }
     .layer-studio-workbench > header h1 { font-size: 20px; }
     .layer-studio-workbench > header p { margin-top: 0; }

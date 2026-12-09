@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## v0.5.188
+
++ 将导航里的豆包生图工作区升级为对象编辑，支持按可见像素点选、替换、恢复、撤销及初始布局对比，并可把选中对象带入图片编辑。
++ 将 Nano Banana 3 与 Nano Banana Pro 纳入同一发布，更新相应回归检查及 Ubuntu 构建依赖源。
+
 ## v0.5.187
 
 + 接入 Nano Banana 3 和 Nano Banana Pro 文生图与参考图编辑。Nano Banana 3 支持 1K–8K、透明背景与思考程度，Nano Banana Pro 支持 1K–4K。

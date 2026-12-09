@@ -1,9 +1,16 @@
 import type { LayerStudioItem } from "../../../../shared/layer-studio";
-import { validLayerStudioSize, type LayerStudioImage } from "./layer-composition";
+import { validLayerStudioSize, type LayerStudioImage, type LayerStudioLayerEdit } from "./layer-composition";
 import { sha256 } from "@noble/hashes/sha256";
 import { bytesToHex } from "@noble/hashes/utils";
 
 const MAX_CACHED_BYTES = 64 * 1024 * 1024;
+const MASK_EDGE = 128;
+
+export function layerStudioEditedItem(item: LayerStudioItem, replacement?: LayerStudioLayerEdit["replacement"]): LayerStudioItem {
+    if (!replacement) return item;
+    return { ...item, assetId: replacement.id, contentUrl: `/api/assets/${replacement.id}/content`,
+        sha256: replacement.sha256, width: undefined, height: undefined, mimeType: undefined };
+}
 
 export function layerStudioAssetPath(item: LayerStudioItem) {
     if (item.state !== "saved" || !item.assetId || !/^[a-zA-Z0-9_-]{1,200}$/.test(item.assetId)) throw new Error("图层原件尚未保存，暂不可下载");
@@ -31,6 +38,8 @@ export function createLayerStudioMedia(options: {
     const controller = new AbortController();
     const cache = new Map<string, Blob>();
     const requests = new Map<string, Promise<Blob>>();
+    const masks = new Map<string, { data: Uint8ClampedArray; thumbnail: string }>();
+    const maskKey = (item: LayerStudioItem) => `${item.assetId}:${item.sha256 || ""}`;
     const objectUrls = new Map<string, ReturnType<typeof setTimeout> | null>();
     const createUrl = options.createObjectUrl || ((blob: Blob) => URL.createObjectURL(blob));
     const revokeUrl = options.revokeObjectUrl || ((url: string) => URL.revokeObjectURL(url));
@@ -114,6 +123,19 @@ export function createLayerStudioMedia(options: {
             const height = "naturalHeight" in image ? image.naturalHeight : image.height;
             if (!validLayerStudioSize({ width, height })) throw new Error("图层尺寸无效或超过安全画布范围");
             if ((item.width !== undefined && item.width !== width) || (item.height !== undefined && item.height !== height)) throw new Error("图层原件尺寸与保存记录不一致，当前编辑已保留");
+            if (item.role === "layer" && !masks.has(maskKey(item))) {
+                const canvas = document.createElement("canvas"); canvas.width = canvas.height = MASK_EDGE;
+                const context = canvas.getContext("2d", { willReadFrequently: true });
+                if (context) {
+                    context.drawImage(image, 0, 0, MASK_EDGE, MASK_EDGE);
+                    const data = context.getImageData(0, 0, MASK_EDGE, MASK_EDGE).data;
+                    canvas.width = canvas.height = 40;
+                    const factor = 40 / Math.max(width, height);
+                    context.drawImage(image, (40 - width * factor) / 2, (40 - height * factor) / 2, width * factor, height * factor);
+                    if (masks.size >= 128) masks.delete(masks.keys().next().value!);
+                    masks.set(maskKey(item), { data, thumbnail: canvas.toDataURL() });
+                }
+            }
             return { image, width, height, dispose: release };
         } catch (error) { release(); throw error; }
     };
@@ -126,11 +148,18 @@ export function createLayerStudioMedia(options: {
         catch (error) { releaseUrl(url); throw error; }
         finally { anchor.remove(); }
     };
-    return { readOriginal, readImage, download, assertCurrent,
+    const opaqueAt = (item: LayerStudioItem, u: number, v: number) => {
+        if (item.role !== "layer") return true;
+        const mask = masks.get(maskKey(item));
+        const x = Math.min(MASK_EDGE - 1, Math.floor(u * MASK_EDGE));
+        const y = Math.min(MASK_EDGE - 1, Math.floor(v * MASK_EDGE));
+        return Boolean(mask && mask.data[(y * MASK_EDGE + x) * 4 + 3]! > 24);
+    };
+    return { readOriginal, readImage, download, assertCurrent, opaqueAt, thumbnail: (item: LayerStudioItem) => masks.get(maskKey(item))?.thumbnail,
         dispose() {
             controller.abort();
             for (const url of objectUrls.keys()) releaseUrl(url);
-            cache.clear(); requests.clear(); cachedBytes = 0;
+            cache.clear(); requests.clear(); masks.clear(); cachedBytes = 0;
         },
     };
 }

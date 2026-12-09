@@ -110,7 +110,7 @@ test("layer studio history stays provider-neutral and leaves its editable input 
     await cloud(page.context(), [original], reads);
     await page.context().route("**/api/layer-studio/estimate", route => route.fulfill({ json: { estimate: { currency: "CNY", estimatedPrecharge: 3.2, maximumOutputs: 1, sourceCount: 0, priceVersion: 1, employeeCredits: 0, providerCharge: "unverified" } } }));
     await page.goto("/layer-studio");
-    await expect(page.getByRole("heading", { name: "豆包生图", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "对象编辑", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "图片生成 / 编辑", exact: true }).click();
     await page.getByRole("textbox", { name: "图片描述", exact: true }).fill("此浏览器尚未提交的新草稿");
     expect(reads).toEqual([]);

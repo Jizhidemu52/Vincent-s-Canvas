@@ -85,6 +85,7 @@ test("partial and read errors preserve draft, unknown position and OCR are hones
 test("employee switch clears pixels and download URLs; dark narrow layout remains usable", async ({ page }) => {
     await open(page); await fixture(page, "dark"); await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.locator(".layer-editor")).toHaveAttribute("data-theme", "dark");
+    await page.getByRole("button", { name: "查看对象列表" }).click();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.getByRole("spinbutton", { name: "图层高度" }).scrollIntoViewIfNeeded();
     await expect(page.getByRole("spinbutton", { name: "图层高度" })).toBeInViewport();
@@ -116,4 +117,36 @@ test("decoded original dimensions recover without guessing; result groups stay i
     await page.getByRole("button", { name: "蓝色方块 已保存", exact: true }).click();
     await expect(page.getByRole("spinbutton", { name: "X 位置" })).toHaveValue("9");
     expect(errors).toEqual([]);
+});
+
+
+test("object selection passes through transparent pixels, replacement persists and undo is local", async ({ page }) => {
+    await open(page);
+    const stage = page.getByRole("application");
+    const box = (await stage.boundingBox())!;
+    await page.mouse.click(box.x + box.width * 25 / 64, box.y + box.height * 25 / 64);
+    await expect(page.getByRole("button", { name: "蓝色方块 已保存" })).toHaveAttribute("aria-pressed", "true");
+    await page.getByRole("button", { name: "从画面移除" }).click();
+    await expect.poll(() => pixel(page, 20, 20)).toEqual([255, 0, 0, 255]);
+    await page.getByRole("button", { name: "布局对比" }).click();
+    const comparison = page.getByRole("slider", { name: "初始与当前布局对比" });
+    await comparison.press("Home");
+    await expect(comparison).toHaveValue("0");
+    await expect(page.getByLabel("初始布局预览")).toBeVisible();
+    await page.getByRole("button", { name: "布局对比" }).click();
+    await page.getByRole("button", { name: "撤销", exact: true }).click();
+    await expect.poll(() => pixel(page, 20, 20)).toEqual([0, 0, 255, 255]);
+    const replacement = await page.evaluate(async () => {
+        const canvas = document.createElement("canvas"); canvas.width = canvas.height = 8;
+        const context = canvas.getContext("2d")!; context.fillStyle = "#ffff00"; context.fillRect(0, 0, 8, 8);
+        return canvas.toDataURL("image/png").split(",")[1];
+    });
+    await page.getByLabel("替换对象", { exact: true }).setInputFiles({ name: "标志.png", mimeType: "image/png", buffer: Buffer.from(replacement, "base64") });
+    await expect.poll(() => pixel(page, 20, 20)).toEqual([255, 255, 0, 255]);
+    await expect.poll(async () => (await value(page)).layers.find((layer: any) => layer.index === 1).replacement?.id).toBe("replacement");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.getByRole("button", { name: "从画面移除" })).toBeInViewport();
+    await page.screenshot({ path: "../output/seedream55-integration/editor-tests/mobile-object.png" });
+    await page.getByRole("button", { name: "撤销", exact: true }).click();
+    await expect.poll(() => pixel(page, 20, 20)).toEqual([0, 0, 255, 255]);
 });

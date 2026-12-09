@@ -75,6 +75,8 @@ function LayerStudioPane({ ownerId }: { ownerId: string }) {
     const uploadingRef = useRef(false);
     const [inputError, setInputError] = useState("");
     const [accountHistoryOpen, setAccountHistoryOpen] = useState(false);
+    const [focusObjects, setFocusObjects] = useState(false);
+    const focused = Boolean(selected?.document && focusObjects && !accountHistoryOpen);
     const [estimate, setEstimate] = useState<{ key: string; value: LayerStudioEstimate } | null>(null);
     const [estimateError, setEstimateError] = useState("");
     const [estimateAttempt, setEstimateAttempt] = useState(0);
@@ -121,11 +123,11 @@ function LayerStudioPane({ ownerId }: { ownerId: string }) {
     if (!ready) return <div className="p-5 text-sm" role={error ? "alert" : "status"}>{error ? layerStudioUiMessage(error) : t("正在读取独立工作区…")}{error && <button type="button" className={smallButton} onClick={workspace.retryRead}>{t("重试读取")}</button>}</div>;
     return <div className="layer-studio-workbench flex h-full min-h-0 flex-col">
         <header className="flex shrink-0 items-center gap-3 border-b border-border px-6 py-4">
-            <Layers3 className="size-6 text-primary" /><div><h1 className="text-[28px] font-semibold leading-tight">{t(LAYER_STUDIO_LABEL)}</h1><p className="mt-1 text-[13px] text-muted-foreground">{t("拆分图层、生成画面，再自由组合。")}</p></div>
+            <Layers3 className="size-6 text-primary" /><div><h1 className="text-[28px] font-semibold leading-tight">{t(LAYER_STUDIO_LABEL)}</h1><p className="mt-1 text-[13px] text-muted-foreground">{t("上传图片，点选对象后直接调整。")}</p></div>
         </header>
         <MobileWorkbenchSwitch pane={pane} onChange={showPane} />
-        <div ref={scroller} data-mobile-pane={pane} className="min-h-0 flex-1 overflow-y-auto lg:grid lg:grid-cols-[minmax(360px,440px)_minmax(0,1fr)] lg:overflow-hidden">
-            <aside className="flex min-h-0 flex-col border-b border-border max-md:pb-20 lg:border-r lg:border-b-0" aria-label={t("输入与生成设置")}>
+        <div ref={scroller} data-mobile-pane={pane} className={`min-h-0 flex-1 overflow-y-auto lg:grid lg:overflow-hidden ${focused ? "lg:grid-cols-1" : "lg:grid-cols-[minmax(300px,350px)_minmax(0,1fr)]"}`}>
+            <aside className={`flex min-h-0 flex-col border-b border-border max-md:pb-20 lg:border-r lg:border-b-0 ${focused ? "lg:hidden" : ""}`} aria-label={t("输入与生成设置")}>
               <div className="min-h-0 flex-1 space-y-4 p-4 lg:overflow-y-auto">
                 <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1" role="group" aria-label={t("工作模式")}>
                     {([['decompose', t("图层拆分")], ['generate', t("图片生成 / 编辑")]] as const).map(([mode, title]) => <button type="button" key={mode} disabled={locked} aria-pressed={form.mode === mode}
@@ -167,6 +169,7 @@ function LayerStudioPane({ ownerId }: { ownerId: string }) {
                 <div role="tablist" aria-label={t("结果与历史")} className="flex items-center gap-4 border-b border-border">
                     <button type="button" role="tab" aria-selected={!accountHistoryOpen} className={`${smallButton} ${!accountHistoryOpen ? "border-b-2 border-foreground font-semibold" : "text-muted-foreground"}`} onClick={() => setAccountHistoryOpen(false)}>{t("本次结果")}</button>
                     <button type="button" role="tab" aria-selected={accountHistoryOpen} className={`${smallButton} ${accountHistoryOpen ? "border-b-2 border-foreground font-semibold" : "text-muted-foreground"}`} onClick={() => setAccountHistoryOpen(true)}>{t("历史记录")}</button>
+                    {selected?.document && !accountHistoryOpen && <button type="button" className={`${smallButton} ml-auto hidden lg:block`} aria-pressed={focused} onClick={() => setFocusObjects(value => !value)}>{t(focused ? "显示创作设置" : "展开画布")}</button>}
                 </div>
                 <div hidden={!accountHistoryOpen}><GenerationAccountHistory board="layer-studio" active={accountHistoryOpen} />
                     {visibleJobs.length>0&&<section aria-label={t("本机历史记录")}>

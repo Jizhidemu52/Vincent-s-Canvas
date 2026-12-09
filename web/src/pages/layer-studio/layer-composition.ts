@@ -7,6 +7,7 @@ export type LayerStudioLayerEdit = {
     width: number;
     height: number;
     visible: boolean;
+    replacement?: { id: string; sha256: string };
     /** Bottom to top, within the item's original result group. */
     order: number;
 };
@@ -72,7 +73,8 @@ export function initialLayerStudioRect(item: LayerStudioItem, size: LayerStudioS
 function validEdit(value: unknown): value is LayerStudioLayerEdit {
     if (!value || typeof value !== "object") return false;
     const item = value as LayerStudioLayerEdit;
-    return Number.isInteger(item.index) && [item.x, item.y, item.width, item.height].every(value => Number.isFinite(value) && Math.abs(value) <= MAX_COORDINATE)
+    return (item.replacement === undefined || Boolean(item.replacement && typeof item.replacement.id === "string" && /^[\w-]{1,200}$/.test(item.replacement.id) && typeof item.replacement.sha256 === "string" && /^[a-f0-9]{64}$/.test(item.replacement.sha256)))
+        && Number.isInteger(item.index) && [item.x, item.y, item.width, item.height].every(value => Number.isFinite(value) && Math.abs(value) <= MAX_COORDINATE)
         && item.width >= 1 && item.height >= 1 && typeof item.visible === "boolean" && Number.isFinite(item.order);
 }
 
@@ -87,8 +89,8 @@ export function createLayerStudioEditDocument(document: LayerStudioResultDocumen
             const known = saved.get(item.index);
             if (known) {
                 // Explicit fields only: never persist URLs, raw OCR or provider identities in transforms.
-                const { index, x, y, width, height, visible, order: savedOrder } = known;
-                layers.push({ index, x, y, width, height, visible, order: savedOrder });
+                const { index, x, y, width, height, visible, order: savedOrder, replacement } = known;
+                layers.push({ index, x, y, width, height, visible, order: savedOrder, ...(replacement && { replacement: { id: replacement.id, sha256: replacement.sha256 } }) });
             } else if (group.size) {
                 const rect = initialLayerStudioRect(item, group.size, dimensions);
                 if (rect) layers.push({ index: item.index, ...rect, visible: true, order });
@@ -128,12 +130,14 @@ export function layerStudioPoint(point: { clientX: number; clientY: number }, bo
         y: (point.clientY - bounds.top) / Math.max(1, bounds.height) * size.height };
 }
 
-export function hitLayerStudioItem(group: LayerStudioGroup, value: LayerStudioEditDocument, point: { x: number; y: number }) {
+export function hitLayerStudioItem(group: LayerStudioGroup, value: LayerStudioEditDocument, point: { x: number; y: number },
+    opaque?: (item: LayerStudioItem, layer: LayerStudioLayerEdit, x: number, y: number) => boolean) {
     const edits = new Map(value.layers.map(layer => [layer.index, layer]));
     return orderedLayerStudioItems(group, value).reverse().find(item => {
         const layer = edits.get(item.index);
         return item.state === "saved" && layer?.visible && point.x >= layer.x && point.y >= layer.y
-            && point.x <= layer.x + layer.width && point.y <= layer.y + layer.height;
+            && point.x <= layer.x + layer.width && point.y <= layer.y + layer.height
+            && (opaque?.(item, layer, (point.x - layer.x) / layer.width, (point.y - layer.y) / layer.height) ?? true);
     });
 }
 

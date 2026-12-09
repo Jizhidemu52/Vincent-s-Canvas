@@ -294,8 +294,8 @@ test("disabled module hides navigation and new generation without removing saved
     await expect(pane(page).getByLabel("生成状态")).toContainText("生成成功");
     await context.route("**/api/modules", route => route.fulfill({ json: { modules: moduleDefinitions.map(item => ({ moduleKey: item.moduleKey, enabled: item.moduleKey !== "layer-studio" })) } }));
     await page.reload();
-    await expect(pane(page).getByRole("heading", { name: "豆包生图", exact: true })).toBeVisible();
-    await expect(page.getByRole("navigation", { name: "主导航", exact: true }).getByRole("link", { name: "豆包生图", exact: true })).toHaveCount(0);
+    await expect(pane(page).getByRole("heading", { name: "对象编辑", exact: true })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "主导航", exact: true }).getByRole("link", { name: "对象编辑", exact: true })).toHaveCount(0);
     await expect(generate(page)).toBeDisabled();
     await expect(pane(page).getByRole("button", { name: "导出合成 PNG", exact: true })).toBeEnabled();
     expect(studio.api.submissions).toHaveLength(1);

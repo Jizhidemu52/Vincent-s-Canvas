@@ -6,7 +6,7 @@ export const navigationTools = [
     { slug: "local-restyle", path: "/local-restyle", label: "局部改款", icon: Scissors, group: "local" },
     { slug: "garment-colorway", path: "/garment-colorway", label: "服装配色", icon: Palette, group: "local" },
     { slug: "back-design", path: "/back-design", label: "背面设计", icon: RotateCcw, group: "local" },
-    { slug: "layer-studio", path: "/layer-studio", label: "豆包生图", icon: Layers3, group: "local" },
+    { slug: "layer-studio", path: "/layer-studio", label: "对象编辑", icon: Layers3, group: "local" },
     { slug: "remove-background", path: "/remove-background", label: "一键去背景", icon: Scissors, group: "local" },
     { slug: "vectorize", path: "/vectorize", label: "图片转矢量图", icon: PenTool, group: "local" },
     { slug: "hd-upscale", path: "/hd-upscale", label: "高清放大", icon: ScanLine, group: "local" },

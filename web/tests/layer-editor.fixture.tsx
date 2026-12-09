@@ -12,6 +12,7 @@ const digests = new Map<string, string>();
 for (const [id, width, height, color] of [["base", 64, 64, "#ff0000"], ["blue", 8, 8, "#0000ff"], ["green", 4, 4, "#00ff00"]] as const) {
     const canvas = document.createElement("canvas"); canvas.width = width; canvas.height = height;
     const context = canvas.getContext("2d")!; context.fillStyle = color; context.fillRect(0, 0, width, height);
+    if (id === "green") context.clearRect(0, 0, 1, 1);
     const blob = await new Promise<Blob>(resolve => canvas.toBlob(blob => resolve(blob!), "image/png"));
     assets.set(id, blob);
     digests.set(id, [...new Uint8Array(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer()))].map(byte => byte.toString(16).padStart(2, "0")).join(""));
@@ -21,6 +22,13 @@ const originalFetch = window.fetch.bind(window);
 let fail = false;
 window.fetch = async (input, init) => {
     const path = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+    if (path === "/api/assets/upload-request" && init?.method === "POST") {
+        return Response.json({ assetId: "replacement", uploadUrl: "/api/assets/replacement/content" });
+    }
+    if (path === "/api/assets/replacement/content" && init?.method === "PUT" && init.body instanceof Blob) {
+        assets.set("replacement", init.body);
+        return new Response(null, { status: 204 });
+    }
     if (path.startsWith("/api/assets/")) {
         requests.push({ path, headers: Object.fromEntries(new Headers(init?.headers)), method: init?.method || "GET" });
         const id = path.split("/")[3]; const blob = assets.get(id);
