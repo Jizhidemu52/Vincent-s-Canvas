@@ -100,6 +100,10 @@ test("decomposition saves original bytes, includes base in cap, omits background
     await page.locator(".ant-select-dropdown:visible .ant-select-item-option-content").getByText("JPEG", { exact: true }).click();
     await pane(page).getByRole("button", { name: "开始拆分", exact: true }).click();
     await expect(pane(page).getByLabel("生成状态")).toContainText("生成成功");
+    await expect(pane(page).getByRole("button", { name: "显示创作设置" })).toBeVisible();
+    await expect(pane(page).getByLabel("上传参考图片", { exact: true })).toBeHidden();
+    await pane(page).getByRole("button", { name: "显示创作设置" }).click();
+    await expect(pane(page).getByLabel("上传参考图片", { exact: true })).toBeVisible();
     const submitted = studio.api.submissions[0];
     expect(submitted.parameters).toMatchObject({ n: 1, size: "auto", layer_decomposition: true, layer_decomposition_options: { max_images: 100, text_recognition: true }, output_format: "jpeg" });
     expect(submitted.parameters).not.toHaveProperty("background"); expect(submitted.prompt).toBe("");

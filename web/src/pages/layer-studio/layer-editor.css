@@ -84,9 +84,6 @@
     padding: 16px 24px;
     border-bottom: 1px solid var(--le-line);
 }
-.layer-editor-mobile-objects {
-    display: none;
-}
 .layer-editor-toolbar p {
     font-size: 14px;
     color: var(--le-muted);
@@ -504,8 +501,6 @@
     }
 }
 @media (max-width: 767px) {
-    .layer-editor-mobile-objects { display: block; min-height: 44px; margin-top: 8px; }
-    .layer-editor-sidebar[data-mobile-open="false"] { display: none; }
     .layer-studio-workbench > header { padding: 8px 14px; }
     .layer-studio-workbench > header h1 { font-size: 20px; }
     .layer-studio-workbench > header p { margin-top: 0; }

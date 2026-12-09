@@ -5,6 +5,7 @@ import { bytesToHex } from "@noble/hashes/utils";
 
 const MAX_CACHED_BYTES = 64 * 1024 * 1024;
 const MASK_EDGE = 128;
+const PREVIEW_PIXEL_BUDGET = 12 * 1024 * 1024;
 
 export function layerStudioEditedItem(item: LayerStudioItem, replacement?: LayerStudioLayerEdit["replacement"]): LayerStudioItem {
     if (!replacement) return item;
@@ -34,10 +35,14 @@ export function createLayerStudioMedia(options: {
     createObjectUrl?: typeof URL.createObjectURL;
     revokeObjectUrl?: typeof URL.revokeObjectURL;
     cacheBytes?: number;
+    previewCount?: number;
 }) {
     const controller = new AbortController();
     const cache = new Map<string, Blob>();
     const requests = new Map<string, Promise<Blob>>();
+    const previews = new Map<string, Promise<LayerStudioImage>>();
+    const previewCount = Math.max(1, options.previewCount ?? 1);
+    const previewEdge = Math.min(1200, Math.floor(Math.sqrt(PREVIEW_PIXEL_BUDGET / (2 * previewCount))));
     const masks = new Map<string, { data: Uint8ClampedArray; thumbnail: string }>();
     const maskKey = (item: LayerStudioItem) => `${item.assetId}:${item.sha256 || ""}`;
     const objectUrls = new Map<string, ReturnType<typeof setTimeout> | null>();
@@ -139,6 +144,31 @@ export function createLayerStudioMedia(options: {
             return { image, width, height, dispose: release };
         } catch (error) { release(); throw error; }
     };
+    const readPreview = async (item: LayerStudioItem, signal?: AbortSignal): Promise<LayerStudioImage> => {
+        assertCurrent(); signal?.throwIfAborted();
+        const key = `${maskKey(item)}:${item.state}:${item.width ?? ""}:${item.height ?? ""}:${item.contentUrl ?? ""}`;
+        let pending = previews.get(key);
+        if (!pending) {
+            pending = readImage(item).then(source => {
+                try {
+                    assertCurrent();
+                    const canvas = document.createElement("canvas");
+                    const scale = Math.min(1, previewEdge / Math.max(source.width, source.height));
+                    canvas.width = Math.max(1, Math.round(source.width * scale));
+                    canvas.height = Math.max(1, Math.round(source.height * scale));
+                    const context = canvas.getContext("2d");
+                    if (!context) throw new Error("浏览器无法创建图层画布");
+                    context.drawImage(source.image, 0, 0, canvas.width, canvas.height);
+                    return { image: canvas, width: canvas.width, height: canvas.height, dispose: () => {} };
+                } finally { source.dispose(); }
+            }).catch(error => { previews.delete(key); throw error; });
+            if (previews.size >= 2 * previewCount) previews.delete(previews.keys().next().value!);
+            previews.set(key, pending);
+        }
+        const preview = await pending;
+        assertCurrent(); signal?.throwIfAborted();
+        return preview;
+    };
     const download = (blob: Blob, fileName: string) => {
         assertCurrent();
         const url = objectUrl(blob), anchor = document.createElement("a");
@@ -155,11 +185,11 @@ export function createLayerStudioMedia(options: {
         const y = Math.min(MASK_EDGE - 1, Math.floor(v * MASK_EDGE));
         return Boolean(mask && mask.data[(y * MASK_EDGE + x) * 4 + 3]! > 24);
     };
-    return { readOriginal, readImage, download, assertCurrent, opaqueAt, thumbnail: (item: LayerStudioItem) => masks.get(maskKey(item))?.thumbnail,
+    return { readOriginal, readImage, readPreview, download, assertCurrent, opaqueAt, thumbnail: (item: LayerStudioItem) => masks.get(maskKey(item))?.thumbnail,
         dispose() {
             controller.abort();
             for (const url of objectUrls.keys()) releaseUrl(url);
-            cache.clear(); requests.clear(); masks.clear(); cachedBytes = 0;
+            cache.clear(); requests.clear(); masks.clear(); previews.clear(); cachedBytes = 0;
         },
     };
 }

@@ -100,7 +100,6 @@ function SessionEditor({ document: result, value, onChange, onRefresh, onResume,
     const comparisonCanvas = useRef<HTMLCanvasElement>(null);
     const [undo, setUndo] = useState<LayerStudioEditDocument[]>([]);
     const canEditWithAi = useModuleEnabled("image-edit");
-    const [objectsOpen, setObjectsOpen] = useState(false);
     const [reload, setReload] = useState(0);
     const [scalePercent, setScalePercent] = useState("100");
     const visibleCanvas = useRef<HTMLCanvasElement>(null);
@@ -134,10 +133,10 @@ function SessionEditor({ document: result, value, onChange, onRefresh, onResume,
     }, [result, value, dimensions]);
 
     useEffect(() => {
-        const sessionMedia = createLayerStudioMedia({ assertCurrent: () => { if (currentOwner() !== owner) throw new Error("员工会话已变化，已停止图层读取"); }, headers: workspaceOwnerHeaders });
+        const sessionMedia = createLayerStudioMedia({ assertCurrent: () => { if (currentOwner() !== owner) throw new Error("员工会话已变化，已停止图层读取"); }, headers: workspaceOwnerHeaders, previewCount: result.expectedOutputCount });
         setMedia(sessionMedia);
         return () => { operation.current?.abort(); sessionMedia.dispose(); const canvas = visibleCanvas.current; if (canvas) { canvas.width = 1; canvas.height = 1; } };
-    }, [owner]);
+    }, [owner, result.expectedOutputCount, reload]);
 
     useEffect(() => {
         if (!media) return;
@@ -162,7 +161,7 @@ function SessionEditor({ document: result, value, onChange, onRefresh, onResume,
         const controller = new AbortController();
         const scratch = window.document.createElement("canvas");
         setRendering(true);
-        void renderLayerStudioComposition(scratch, result, edit, group, (item, signal) => media.readImage(layerStudioEditedItem(item, edit.layers.find(layer => layer.index === item.index)?.replacement), signal), {
+        void renderLayerStudioComposition(scratch, result, edit, group, (item, signal) => media.readPreview(layerStudioEditedItem(item, edit.layers.find(layer => layer.index === item.index)?.replacement), signal), {
             signal: controller.signal, allowPartial: true, scale: Math.min(1, 1200 / Math.max(group.size.width, group.size.height)),
         }).then(({ unavailable }) => {
             if (controller.signal.aborted) return;
@@ -181,7 +180,7 @@ function SessionEditor({ document: result, value, onChange, onRefresh, onResume,
         if (!comparing || !canvas || !group?.size || !media) return;
         const controller = new AbortController();
         const original = createLayerStudioEditDocument(result, undefined, dimensions);
-        void renderLayerStudioComposition(canvas, result, original, group, media.readImage, {
+        void renderLayerStudioComposition(canvas, result, original, group, media.readPreview, {
             signal: controller.signal, scale: Math.min(1, 1200 / Math.max(group.size.width, group.size.height)),
         }).catch(error => {
             if (!controller.signal.aborted) { setComparison(null); setFailure(errorText(error)); }
@@ -331,7 +330,6 @@ function SessionEditor({ document: result, value, onChange, onRefresh, onResume,
                     <span title={locale === "en-US" ? selectedItem?.name : undefined}>{selectedItem && label(selectedItem, t, display)}</span><div className="layer-editor-handle" role="button" aria-label={t("拖动缩放选中图层")} tabIndex={-1} onPointerDown={event => begin(event, "scale")} /></div>}
             </div> : <p className="layer-editor-muted">{t("底图原件或尺寸尚未就绪，未猜测画布尺寸。可查询原任务后继续。")}</p>}</div>
             {comparison !== null && <label className="layer-editor-compare"><span>{t("初始布局")}</span><input type="range" min="0" max="100" value={comparison} aria-label={t("初始与当前布局对比")} onChange={event => setComparison(Number(event.target.value))} /><span>{t("当前布局")}</span></label>}
-            <button type="button" className="layer-editor-mobile-objects" aria-expanded={objectsOpen} onClick={() => setObjectsOpen(value => !value)}>{t(objectsOpen ? "收起对象列表" : "查看对象列表")}</button>
             {editableObject && !comparing && <div className="layer-editor-object-tools">
                 <strong>{label(selectedItem, t, display)}</strong>
                 <button type="button" disabled={busy} onClick={() => patch({ visible: !selected.visible })}>{t(selected.visible ? "从画面移除" : "恢复对象")}</button>
@@ -349,7 +347,7 @@ function SessionEditor({ document: result, value, onChange, onRefresh, onResume,
                     {renderIssues.some(issue => result.items.find(item => item.index === issue.index)?.state === "saved") && <button type="button" disabled={busy || recovering} onClick={() => { setFailure(""); setReload(value => value + 1); }}>{t("重新加载预览")}</button>}
                 </div>
             </div>}
-        </div><aside className="layer-editor-sidebar" data-mobile-open={objectsOpen} aria-label={t("图层设置")}><h4>{t("图层 ")}<span>{group?.items.length || 0}</span></h4>
+        </div><aside className="layer-editor-sidebar" aria-label={t("图层设置")}><h4>{t("图层 ")}<span>{group?.items.length || 0}</span></h4>
             <div className="layer-editor-list" role="list" aria-label={t("图层列表，最上方在最前景")}>{group && orderedLayerStudioItems(group, edit).reverse().map(item => {
                 const layer = edit.layers.find(candidate => candidate.index === item.index);
                 const thumbnail = media?.thumbnail(layerStudioEditedItem(item, layer?.replacement));

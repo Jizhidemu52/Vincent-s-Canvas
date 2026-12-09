@@ -75,8 +75,8 @@ function LayerStudioPane({ ownerId }: { ownerId: string }) {
     const uploadingRef = useRef(false);
     const [inputError, setInputError] = useState("");
     const [accountHistoryOpen, setAccountHistoryOpen] = useState(false);
-    const [focusObjects, setFocusObjects] = useState(false);
-    const focused = Boolean(selected?.document && focusObjects && !accountHistoryOpen);
+    const [focusObjects, setFocusObjects] = useState<boolean>();
+    const focused = Boolean(selected?.document && (focusObjects ?? selected.document.mode === "decompose") && !accountHistoryOpen);
     const [estimate, setEstimate] = useState<{ key: string; value: LayerStudioEstimate } | null>(null);
     const [estimateError, setEstimateError] = useState("");
     const [estimateAttempt, setEstimateAttempt] = useState(0);
@@ -169,7 +169,7 @@ function LayerStudioPane({ ownerId }: { ownerId: string }) {
                 <div role="tablist" aria-label={t("结果与历史")} className="flex items-center gap-4 border-b border-border">
                     <button type="button" role="tab" aria-selected={!accountHistoryOpen} className={`${smallButton} ${!accountHistoryOpen ? "border-b-2 border-foreground font-semibold" : "text-muted-foreground"}`} onClick={() => setAccountHistoryOpen(false)}>{t("本次结果")}</button>
                     <button type="button" role="tab" aria-selected={accountHistoryOpen} className={`${smallButton} ${accountHistoryOpen ? "border-b-2 border-foreground font-semibold" : "text-muted-foreground"}`} onClick={() => setAccountHistoryOpen(true)}>{t("历史记录")}</button>
-                    {selected?.document && !accountHistoryOpen && <button type="button" className={`${smallButton} ml-auto hidden lg:block`} aria-pressed={focused} onClick={() => setFocusObjects(value => !value)}>{t(focused ? "显示创作设置" : "展开画布")}</button>}
+                    {selected?.document && !accountHistoryOpen && <button type="button" className={`${smallButton} ml-auto hidden lg:block`} aria-pressed={focused} onClick={() => setFocusObjects(!focused)}>{t(focused ? "显示创作设置" : "展开画布")}</button>}
                 </div>
                 <div hidden={!accountHistoryOpen}><GenerationAccountHistory board="layer-studio" active={accountHistoryOpen} />
                     {visibleJobs.length>0&&<section aria-label={t("本机历史记录")}>

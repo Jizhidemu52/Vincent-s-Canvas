@@ -46,9 +46,11 @@ test("selection, drag, resize, numeric edits, ordering, visibility, reset and pe
     await page.getByRole("button", { name: "蓝色方块 已保存", exact: true }).click();
     await expect(page.getByRole("spinbutton", { name: "图层宽度" })).toHaveValue("32");
     const stage = page.getByRole("application"), box = (await stage.boundingBox())!;
+    const decodes = await page.evaluate(() => (window as any).layerEditorFixture.decodes);
     await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.3); await page.mouse.down();
     await page.mouse.move(box.x + box.width * 0.425, box.y + box.height * 0.425, { steps: 4 }); await page.mouse.up();
     await expect.poll(async () => Math.round((await value(page)).layers.find((layer: any) => layer.index === 1).x)).toBe(24);
+    expect(await page.evaluate(() => (window as any).layerEditorFixture.decodes)).toBe(decodes);
     await stage.press("Shift+ArrowRight"); await expect(page.getByRole("spinbutton", { name: "X 位置" })).toHaveValue("34");
     await page.getByRole("spinbutton", { name: "图层宽度" }).fill("16"); await page.getByRole("spinbutton", { name: "图层宽度" }).press("Enter");
     await expect(page.getByRole("spinbutton", { name: "图层高度" })).toHaveValue("16");
@@ -85,7 +87,6 @@ test("partial and read errors preserve draft, unknown position and OCR are hones
 test("employee switch clears pixels and download URLs; dark narrow layout remains usable", async ({ page }) => {
     await open(page); await fixture(page, "dark"); await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.locator(".layer-editor")).toHaveAttribute("data-theme", "dark");
-    await page.getByRole("button", { name: "查看对象列表" }).click();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.getByRole("spinbutton", { name: "图层高度" }).scrollIntoViewIfNeeded();
     await expect(page.getByRole("spinbutton", { name: "图层高度" })).toBeInViewport();
@@ -144,9 +145,8 @@ test("object selection passes through transparent pixels, replacement persists a
     await page.getByLabel("替换对象", { exact: true }).setInputFiles({ name: "标志.png", mimeType: "image/png", buffer: Buffer.from(replacement, "base64") });
     await expect.poll(() => pixel(page, 20, 20)).toEqual([255, 255, 0, 255]);
     await expect.poll(async () => (await value(page)).layers.find((layer: any) => layer.index === 1).replacement?.id).toBe("replacement");
-    await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.getByRole("button", { name: "从画面移除" })).toBeInViewport();
-    await page.screenshot({ path: "../output/seedream55-integration/editor-tests/mobile-object.png" });
+    await page.screenshot({ path: "../output/seedream55-integration/editor-tests/desktop-object.png" });
     await page.getByRole("button", { name: "撤销", exact: true }).click();
     await expect.poll(() => pixel(page, 20, 20)).toEqual([0, 0, 255, 255]);
 });

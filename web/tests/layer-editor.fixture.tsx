@@ -37,6 +37,12 @@ window.fetch = async (input, init) => {
     }
     return originalFetch(input, init);
 };
+let decodes = 0;
+const originalDecode = window.createImageBitmap.bind(window);
+window.createImageBitmap = ((...args: Parameters<typeof createImageBitmap>) => {
+    decodes++;
+    return originalDecode(...args);
+}) as typeof createImageBitmap;
 const urls = new Set<string>();
 const createUrl = URL.createObjectURL.bind(URL), revokeUrl = URL.revokeObjectURL.bind(URL);
 URL.createObjectURL = blob => { const url = createUrl(blob); urls.add(url); return url; };
@@ -57,7 +63,7 @@ function Fixture() {
         try { return JSON.parse(localStorage.getItem(storageKey) || "null") || undefined; } catch { return undefined; }
     });
     const change = (next: LayerStudioEditDocument) => { setValue(next); localStorage.setItem(storageKey, JSON.stringify(next)); };
-    Object.assign(window, { layerEditorFixture: { requests, urls, digests: Object.fromEntries(digests), value,
+    Object.assign(window, { layerEditorFixture: { requests, urls, get decodes() { return decodes; }, digests: Object.fromEntries(digests), value,
         partial: () => setResult({ ...fixture, status: "partial", items: fixture.items.map(item => item.index === 2 ? { ...item, state: "pending", contentUrl: undefined, assetId: undefined } : item) }),
         missingPosition: () => setResult({ ...fixture, items: fixture.items.map(item => ({ ...item, boundingBox: undefined })) }),
         missingDimensions: () => setResult({ ...fixture, items: fixture.items.map(item => ({ ...item, width: undefined, height: undefined })) }),

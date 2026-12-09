@@ -92,6 +92,7 @@ test("English display translates layer content while Chinese, source data and ca
     expect(studio.api.submissions[0]).not.toHaveProperty("modelConfigId");
     expect([...studio.api.assetBytes.values()][0]).toEqual(IMAGE);
     await expect.poll(async () => JSON.parse(await storedWorkspace(page))[0]?.jobs?.[0]?.edit?.layers?.[1]?.x).toBe(16);
+    await pane(page).getByRole("button", { name: "显示创作设置" }).click();
     const chineseText = await pane(page).innerText();
     const sourceState = await storedWorkspace(page);
     const sourcePixels = await pane(page).locator("canvas").evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
