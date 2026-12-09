@@ -76,18 +76,21 @@ test("generation uses anonymous one-shot contract and persists before POST; refr
     await expect(pane(page).getByLabel("生成状态")).toContainText("生成成功");
     expect(studio.api.submissions).toHaveLength(1);
     await expect(page.locator("body")).not.toContainText(/seedream|apimart|E2E GPT Image/i);
-    await pane(page).getByText("精确调整", { exact: true }).click();
-    const position = pane(page).getByRole("spinbutton", { name: "X 位置", exact: true });
-    await position.fill("24"); await position.press("Tab");
+    const stage = pane(page).getByRole("application");
+    await expect(stage.getByTestId("layer-selection")).toBeVisible();
+    const box = (await stage.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * (0.5 + 24 / 256), box.y + box.height / 2, { steps: 4 });
+    await page.mouse.up();
     await expect.poll(() => page.evaluate(async () => {
         const { createWorkspaceStorage } = await import("/src/lib/workspace-storage.ts");
         let x: number | undefined;
         await createWorkspaceStorage("layer_studio_workspaces").iterate((value: any) => { x = value.jobs?.[0]?.edit?.layers?.[0]?.x; });
-        return x;
+        return Math.round(x ?? NaN);
     })).toBe(24);
     await page.reload();
-    await pane(page).getByText("精确调整", { exact: true }).click();
-    await expect(pane(page).getByRole("spinbutton", { name: "X 位置", exact: true })).toHaveValue("24");
+    await expect.poll(async () => Math.round(Number.parseFloat(await stage.getByTestId("layer-selection").evaluate(el => (el as HTMLElement).style.left)) * 256 / 100)).toBe(24);
     await page.screenshot({ path: "../output/seedream55-integration/page-desktop.png", fullPage: true });
 });
 
@@ -224,9 +227,8 @@ test("missing layer recovery is actionable in the editor and preserves edits wit
     await pane(page).getByLabel("上传参考图片", { exact: true }).setInputFiles({ name: "original.png", mimeType: "image/png", buffer: IMAGE });
     await pane(page).getByRole("button", { name: "开始拆分", exact: true }).click();
     await expect(pane(page).getByLabel("生成状态")).toContainText("生成成功");
-    await pane(page).getByText("精确调整", { exact: true }).click();
-    const position = pane(page).getByRole("spinbutton", { name: "X 位置", exact: true });
-    await position.fill("24"); await position.press("Tab");
+    const baseVisibility = pane(page).getByRole("checkbox", { name: "显示 底图", exact: true });
+    await baseVisibility.uncheck();
     const task = [...studio.api.tasks.values()][0];
     task.status = "paused"; task.resultDocument.status = "partial"; task.resultDocument.expectedOutputCount = 5;
     task.resultDocument.items.push(...[1, 2, 3, 4].map(index => ({ index, groupIndex: 0, urlIndex: index, role: "layer", state: "pending", width: 256, height: 256, name: `缺失图层 ${index}`, boundingBox: { absolute: [16 * index, 16, 16 * index + 32, 48] } })));
@@ -261,8 +263,7 @@ test("missing layer recovery is actionable in the editor and preserves edits wit
     await expect(pane(page).getByLabel("生成状态")).toContainText("生成成功");
     await expect(recovery).toHaveCount(0);
     await expect(pane(page).getByRole("button", { name: "导出合成 PNG", exact: true })).toBeEnabled();
-    await pane(page).getByText("精确调整", { exact: true }).click();
-    await expect(position).toHaveValue("24");
+    await expect(baseVisibility).not.toBeChecked();
     expect(studio.recoveries).toBe(1); expect(studio.api.submissions).toHaveLength(1);
     await expect(pane(page).getByRole("list", { name: "图层列表，最上方在最前景" }).getByRole("listitem")).toHaveCount(5);
     const download=page.waitForEvent("download");
@@ -271,7 +272,7 @@ test("missing layer recovery is actionable in the editor and preserves edits wit
     const bytes=await readFile(file);expect(bytes.subarray(0,4).toString()).toBe("8BPS");
     const psd=readPsd(bytes,{skipLayerImageData:true,skipCompositeImageData:true,skipThumbnail:true});
     expect(psd.children).toHaveLength(5);
-    expect(psd.children?.some(l=>l.left===24)).toBe(true);
+    expect(psd.children?.some(l=>l.hidden===true)).toBe(true);
     expect(psd.children?.every(l=>Boolean(l.name))).toBe(true);
     expect(studio.api.submissions).toHaveLength(1);
 });

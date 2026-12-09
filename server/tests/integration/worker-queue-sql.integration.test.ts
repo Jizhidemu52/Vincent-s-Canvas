@@ -1,3 +1,4 @@
+import { NANO_BANANA_3_MODEL } from "../../../shared/nano-banana-image-options";
 import { RecraftOutputInvalid } from "../../src/recraft-image";
 import { classifyResultFailure, pauseOwnedTask, startTaskRepairScheduler } from "../../src/task-repair";
 import { storeImageResult, imageResultExtension, ImageResultPersistenceError } from "../../src/image-result-storage";
@@ -76,7 +77,7 @@ async function databaseFixture(kind: "image" | "video" = "video") {
 }
 
 async function productionWorker(dependencies: Record<string, unknown>, realResultWriter = false) {
-  dependencies = { RecraftOutputInvalid, disposeProviderResults, WorkflowTaskPending, ApiMartImageQueryRetryable, PromptOptimizationError, readApiMartVideoReceipt, saveApiMartVideoReceipt, ...dependencies };
+  dependencies = { NANO_BANANA_3_MODEL, RecraftOutputInvalid, disposeProviderResults, WorkflowTaskPending, ApiMartImageQueryRetryable, PromptOptimizationError, readApiMartVideoReceipt, saveApiMartVideoReceipt, ...dependencies };
   // Exercise the real orchestration/provider functions without importing the
   // worker entrypoint (which intentionally starts configured production services).
   const file = await Bun.file(new URL("../../src/worker.ts", import.meta.url)).text();

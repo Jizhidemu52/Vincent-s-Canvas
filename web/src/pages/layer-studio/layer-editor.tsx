@@ -52,18 +52,6 @@ export function LayerStudioEditor(props: LayerStudioEditorProps) {
     return <SessionEditor key={props.document.taskId} {...props} owner={owner} theme={theme} />;
 }
 
-function NumericField({ title, value, minimum, onCommit }: { title: string; value: number; minimum?: number; onCommit: (next: number) => void }) {
-    const [text, setText] = useState(String(Number(value.toFixed(2))));
-    useEffect(() => setText(String(Number(value.toFixed(2)))), [value]);
-    const save = () => {
-        const parsed = Number(text);
-        if (text.trim() && Number.isFinite(parsed) && Math.abs(parsed) <= 1_000_000 && (minimum === undefined || parsed >= minimum)) onCommit(parsed);
-        else setText(String(Number(value.toFixed(2))));
-    };
-    return <label className="layer-editor-number"><span>{title}</span><input type="number" aria-label={title} value={text} min={minimum} step="any"
-        onChange={event => setText(event.target.value)} onBlur={save} onKeyDown={event => { if (event.key === "Enter") event.currentTarget.blur(); }} /><small>px</small></label>;
-}
-
 function OcrDetails({ item }: { item: LayerStudioItem }) {
     const t = useUiText();
     const recognition = item.textRecognition;
@@ -96,7 +84,6 @@ function SessionEditor({ document: result, value, onChange, onRefresh, onResume,
     const [rendering, setRendering] = useState(false);
     const [busy, setBusy] = useState(false);
     const [psdProgress,setPsdProgress]=useState("");
-    const [lockAspect, setLockAspect] = useState(true);
     const [comparison, setComparison] = useState<number | null>(null);
     const comparisonCanvas = useRef<HTMLCanvasElement>(null);
     const [undo, setUndo] = useState<LayerStudioEditDocument[]>([]);
@@ -104,7 +91,6 @@ function SessionEditor({ document: result, value, onChange, onRefresh, onResume,
     const [objectPrompts, setObjectPrompts] = useState<Record<number, string>>({});
     const canEditWithAi = useModuleEnabled("image-edit");
     const [reload, setReload] = useState(0);
-    const [scalePercent, setScalePercent] = useState("100");
     const visibleCanvas = useRef<HTMLCanvasElement>(null);
     const stage = useRef<HTMLDivElement>(null);
     const onChangeRef = useRef(onChange);
@@ -200,7 +186,7 @@ function SessionEditor({ document: result, value, onChange, onRefresh, onResume,
         try { commit(updateLayerStudioEdit(editRef.current, selected.index, changes)); }
         catch (error) { setFailure(errorText(error)); }
     };
-    const select = (item: LayerStudioItem) => { setHoveredIndex(null); setScalePercent("100"); commit({ ...editRef.current, selectedIndex: item.index }); };
+    const select = (item: LayerStudioItem) => { setHoveredIndex(null); commit({ ...editRef.current, selectedIndex: item.index }); };
     const objectAt = (point: { x: number; y: number }) => group && hitLayerStudioItem(group, editRef.current, point,
         (candidate, layer, u, v) => candidate.role !== "base" && Boolean(media?.opaqueAt(layerStudioEditedItem(candidate, layer.replacement), u, v)));
     const begin = (event: ReactPointerEvent<HTMLDivElement>, kind: "move" | "scale") => {
@@ -226,8 +212,11 @@ function SessionEditor({ document: result, value, onChange, onRefresh, onResume,
         let change: Partial<LayerStudioLayerEdit>;
         if (active.kind === "move") change = { x: active.start.x + dx, y: active.start.y + dy };
         else {
-            const width = Math.max(lockAspect ? Math.max(1, active.start.width / active.start.height) : 1, active.start.width + dx / active.bounds.width);
-            const height = lockAspect ? width / active.start.width * active.start.height : Math.max(1, active.start.height + dy / active.bounds.height);
+            const visibleWidth = active.start.width * active.bounds.width;
+            const visibleHeight = active.start.height * active.bounds.height;
+            const ratio = Math.max(1 / Math.min(active.start.width, active.start.height),
+                1 + (dx * visibleWidth + dy * visibleHeight) / (visibleWidth ** 2 + visibleHeight ** 2));
+            const width = active.start.width * ratio, height = active.start.height * ratio;
             change = { width, height, x: active.start.x + (active.start.width - width) * active.bounds.left,
                 y: active.start.y + (active.start.height - height) * active.bounds.top };
         }
@@ -247,7 +236,7 @@ function SessionEditor({ document: result, value, onChange, onRefresh, onResume,
         const defaults = createLayerStudioEditDocument(result, undefined, dimensions);
         const indices = new Set(group.items.map(item => item.index));
         commit({ ...edit, layers: [...edit.layers.filter(layer => !indices.has(layer.index)), ...defaults.layers.filter(layer => indices.has(layer.index))] });
-        setScalePercent("100"); setNotice("当前组已恢复初始位置、顺序与显隐；原件未改变。");
+        setNotice("当前组已恢复初始位置、顺序与显隐；原件未改变。");
     };
     const run = async (action: (sessionMedia: NonNullable<typeof media>, signal: AbortSignal) => Promise<void>) => {
         if (!media || busy) return;
@@ -386,18 +375,9 @@ function SessionEditor({ document: result, value, onChange, onRefresh, onResume,
             })}</div>
             {selectedItem && <div className="layer-editor-inspector"><h4 title={locale === "en-US" ? selectedItem.name : undefined}>{label(selectedItem, t, display)}</h4>{selectedItem.description && <p className="layer-editor-muted"><DisplayText text={selectedItem.description} /></p>}
                 {!positionKnown && <p className="layer-editor-warning">{t("位置未知：以原尺寸居中作为手动起点，非模型返回定位。请自行调整。")}</p>}
-                {selected ? <><details className="layer-editor-precision"><summary>{t("精确调整")}</summary><fieldset disabled={busy} aria-label={t("位置与尺寸")}><div className="layer-editor-fields">
-                    <NumericField title={t("X 位置")} value={selected.x} onCommit={x => patch({ x })} /><NumericField title={t("Y 位置")} value={selected.y} onCommit={y => patch({ y })} />
-                    <NumericField title={t("图层宽度")} minimum={1} value={selected.width} onCommit={width => patch({ width, ...(lockAspect ? { height: width / selected.width * selected.height } : {}) })} />
-                    <NumericField title={t("图层高度")} minimum={1} value={selected.height} onCommit={height => patch({ height, ...(lockAspect ? { width: height / selected.height * selected.width } : {}) })} />
-                </div><label className="layer-editor-lock"><input type="checkbox" checked={lockAspect} onChange={event => setLockAspect(event.target.checked)} />{t("锁定宽高比例")}</label>
-                    <div className="layer-editor-scale"><label>{t("缩放 ")}<input aria-label={t("缩放百分比")} type="number" min="1" max="10000" value={scalePercent} onChange={event => setScalePercent(event.target.value)} /> %</label><button type="button" onClick={() => {
-                        const ratio = Number(scalePercent) / 100;
-                        if (Number.isFinite(ratio) && ratio >= 0.01 && ratio <= 100) { patch(scaleLayerStudioEdit(selected, Math.max(1, selected.width * ratio), Math.max(1, selected.height * ratio))); setScalePercent("100"); }
-                    }}>{t("应用缩放")}</button></div>
-                </fieldset></details><details className="layer-editor-object-menu"><summary><Ellipsis size={18} aria-hidden />{t("更多对象操作")}</summary><div className="layer-editor-actions"><button type="button" disabled={busy} onClick={() => group && commit(moveLayerStudioOrder(edit, group, selected.index, 1))}>{t("上移一层")}</button><button type="button" disabled={busy} onClick={() => group && commit(moveLayerStudioOrder(edit, group, selected.index, -1))}>{t("下移一层")}</button><button type="button" disabled={busy || !group?.size} onClick={() => {
-                    if (!group?.size) return; const rect = initialLayerStudioRect(selectedItem, group.size, dimensions); if (rect) patch(rect); setScalePercent("100");
-                }}>{t("复位位置")}</button></div></details></> : <p className="layer-editor-muted">{t("尺寸尚未就绪，暂不可调整。")}</p>}
+                {selected ? <details className="layer-editor-object-menu"><summary><Ellipsis size={18} aria-hidden />{t("更多对象操作")}</summary><div className="layer-editor-actions"><button type="button" disabled={busy} onClick={() => group && commit(moveLayerStudioOrder(edit, group, selected.index, 1))}>{t("上移一层")}</button><button type="button" disabled={busy} onClick={() => group && commit(moveLayerStudioOrder(edit, group, selected.index, -1))}>{t("下移一层")}</button><button type="button" disabled={busy || !group?.size} onClick={() => {
+                    if (!group?.size) return; const rect = initialLayerStudioRect(selectedItem, group.size, dimensions); if (rect) patch(rect);
+                }}>{t("复位位置")}</button></div></details> : <p className="layer-editor-muted">{t("尺寸尚未就绪，暂不可调整。")}</p>}
                 <OcrDetails item={selectedItem} />
             </div>}
         </aside></div>

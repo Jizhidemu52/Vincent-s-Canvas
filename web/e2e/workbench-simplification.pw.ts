@@ -173,9 +173,8 @@ test("Doubao partial 1-of-2 results show one save warning, block export and reco
     await noTopTaskStrip(page);
     const task = [...fixture.api.tasks.values()][0], requestId = fixture.api.submissions[0].requestId;
     expect(fixture.api.submissions).toHaveLength(1); expect(fixture.recoveries).toEqual([]);
-    await results.getByText("精确调整", { exact: true }).click();
-    const position = results.getByRole("spinbutton", { name: "X 位置", exact: true });
-    await position.fill("24"); await position.press("Tab");
+    const baseVisibility = results.getByRole("checkbox", { name: "显示 底图", exact: true });
+    await baseVisibility.uncheck();
     const tabs = results.getByRole("tablist", { name: "结果与历史", exact: true });
     await tabs.getByRole("tab", { name: "历史记录", exact: true }).click();
     await expect(results.getByRole("region", { name: "账号云端历史", exact: true })).toBeVisible();
@@ -193,8 +192,7 @@ test("Doubao partial 1-of-2 results show one save warning, block export and reco
     await page.screenshot({ path: resolve(output, "doubao-partial-desktop.png"), fullPage: true, animations: "disabled" });
     await page.reload();
     await expect(warning).toContainText("部分图片保存失败（1/2）");
-    await results.getByText("精确调整", { exact: true }).click();
-    await expect(position).toHaveValue("24");
+    await expect(baseVisibility).not.toBeChecked();
     expect(fixture.api.submissions).toHaveLength(1); expect(fixture.recoveries).toEqual([]);
     await page.setViewportSize({ width: 390, height: 844 });
     const recover = warning.getByRole("button", { name: "重试保存", exact: true });
@@ -204,7 +202,7 @@ test("Doubao partial 1-of-2 results show one save warning, block export and reco
     await expect(results.getByLabel("生成状态", { exact: true })).toContainText("生成成功");
     await expect(warning).toHaveCount(0);
     await expect(results.getByRole("button", { name: "导出合成 PNG", exact: true })).toBeEnabled();
-    await expect(position).toHaveValue("24");
+    await expect(baseVisibility).not.toBeChecked();
     await expect(results.getByRole("list", { name: "图层列表，最上方在最前景", exact: true }).getByRole("listitem")).toHaveCount(2);
     expect(fixture.recoveries).toEqual([task.id]); expect(fixture.api.submissions.map(input => input.requestId)).toEqual([requestId]);
     await page.reload();

@@ -431,12 +431,6 @@
     gap: 12px;
     overflow-wrap: anywhere;
 }
-.layer-editor-inspector fieldset {
-    border: 0;
-    padding: 0;
-    margin: 0;
-    min-width: 0;
-}
 .layer-editor-object-menu > summary {
     display: flex;
     align-items: center;
@@ -447,76 +441,6 @@
 }
 .layer-editor-object-menu .layer-editor-actions {
     padding-top: 8px;
-}
-.layer-editor-precision > summary {
-    cursor: pointer;
-    padding: 6px 0;
-    color: var(--le-muted);
-}
-.layer-editor-precision[open] > summary {
-    padding-bottom: 10px;
-}
-.layer-editor-fields {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px;
-}
-.layer-editor-number {
-    display: flex;
-    align-items: center;
-    position: relative;
-    min-width: 0;
-    border: 1px solid var(--le-line);
-    border-radius: 8px;
-    background: var(--le-bg);
-    padding: 24px 8px 8px;
-}
-.layer-editor-number > span {
-    position: absolute;
-    left: 8px;
-    top: 4px;
-    font-size: 13px;
-    color: var(--le-muted);
-}
-.layer-editor-number input {
-    width: 100%;
-    min-width: 0;
-    border: 0;
-    outline: 0;
-    background: transparent;
-    font-size: 14px;
-}
-.layer-editor-number small {
-    flex-shrink: 0;
-    white-space: nowrap;
-    font-size: 13px;
-    color: var(--le-muted);
-}
-.layer-editor-lock {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 14px;
-    margin: 12px 0;
-}
-.layer-editor-scale {
-    display: flex;
-    gap: 8px;
-    align-items: center;
-    justify-content: space-between;
-    font-size: 14px;
-}
-.layer-editor-scale input {
-    width: 50px;
-    border: 1px solid var(--le-line);
-    background: var(--le-bg);
-    border-radius: 8px;
-    padding: 4px;
-    min-height: 32px;
-}
-.layer-editor-scale button {
-    font-size: 14px;
-    padding: 8px;
 }
 .layer-editor-inspector .layer-editor-actions {
     gap: 4px;

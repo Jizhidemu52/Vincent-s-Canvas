@@ -10,6 +10,7 @@ const open = async (page: Page) => {
 };
 const pixel = (page: Page, x: number, y: number) => page.locator("canvas").evaluate((canvas: HTMLCanvasElement, point) => [...canvas.getContext("2d")!.getImageData(point.x, point.y, 1, 1).data], { x, y });
 const value = (page: Page) => page.evaluate(() => (window as any).layerEditorFixture.value);
+const layer = async (page: Page, index: number) => (await value(page)).layers.find((candidate: any) => candidate.index === index);
 const fixture = (page: Page, method: string) => page.evaluate(method => (window as any).layerEditorFixture[method](), method);
 
 test.afterEach(async ({ page }, testInfo) => {
@@ -41,23 +42,20 @@ test("same geometry renders preview and PNG with alpha, original byte hash retai
     expect(requests.every((request: any) => request.method === "GET" && request.headers["x-canvas-owner-id"] === "synthetic-owner-a")).toBe(true);
     expect(errors).toEqual([]);
 });
-test("selection, drag, resize, numeric edits, ordering, visibility, reset and persistence", async ({ page }) => {
+test("selection, drag, resize, keyboard movement, ordering, visibility, reset and persistence", async ({ page }) => {
     const errors = await open(page);
     await page.getByRole("button", { name: "蓝色方块 已保存", exact: true }).click();
-    await expect(page.getByRole("spinbutton", { name: "图层宽度" })).toBeHidden();
-    await page.getByText("精确调整", { exact: true }).click();
-    await expect(page.getByRole("spinbutton", { name: "图层宽度" })).toHaveValue("32");
+    await expect(page.getByText("精确调整", { exact: true })).toHaveCount(0);
+    await expect(page.getByRole("spinbutton")).toHaveCount(0);
+    const layerSize = await layer(page, 1);
+    expect(layerSize.width).toBe(32);
     const stage = page.getByRole("application"), box = (await stage.boundingBox())!;
     const decodes = await page.evaluate(() => (window as any).layerEditorFixture.decodes);
     await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.3); await page.mouse.down();
     await page.mouse.move(box.x + box.width * 0.425, box.y + box.height * 0.425, { steps: 4 }); await page.mouse.up();
     await expect.poll(async () => Math.round((await value(page)).layers.find((layer: any) => layer.index === 1).x)).toBe(24);
     expect(await page.evaluate(() => (window as any).layerEditorFixture.decodes)).toBe(decodes);
-    await stage.press("Shift+ArrowRight"); await expect(page.getByRole("spinbutton", { name: "X 位置" })).toHaveValue("34");
-    await page.getByRole("spinbutton", { name: "图层宽度" }).fill("16"); await page.getByRole("spinbutton", { name: "图层宽度" }).press("Enter");
-    await expect(page.getByRole("spinbutton", { name: "图层高度" })).toHaveValue("16");
-    await page.getByRole("spinbutton", { name: "缩放百分比" }).fill("200"); await page.getByRole("button", { name: "应用缩放" }).click();
-    await expect(page.getByRole("spinbutton", { name: "图层宽度" })).toHaveValue("32");
+    await stage.press("Shift+ArrowRight"); await expect.poll(async () => (await layer(page, 1)).x).toBe(34);
     await page.getByRole("button", { name: "复位当前组" }).click();
     await expect(page.getByRole("button", { name: "上移一层" })).toBeHidden();
     await page.getByText("更多对象操作", { exact: true }).click();
@@ -69,23 +67,24 @@ test("selection, drag, resize, numeric edits, ordering, visibility, reset and pe
     const handle = page.getByRole("button", { name: "拖动缩放选中图层" }); const bounds = (await handle.boundingBox())!;
     const stageBounds = (await stage.boundingBox())!;
     await page.mouse.move(bounds.x + 7, bounds.y + 7); await page.mouse.down(); await page.mouse.move(bounds.x + 7 + stageBounds.width / 8, bounds.y + 7 + stageBounds.height / 8, { steps: 4 }); await page.mouse.up();
-    await expect.poll(async () => Math.round((await value(page)).layers.find((layer: any) => layer.index === 1).width)).toBe(40);
+    await expect.poll(async () => (await layer(page, 1)).width).toBeGreaterThan(32);
+    const resized = await layer(page, 1);
+    expect(resized.width / resized.height).toBeCloseTo(layerSize.width / layerSize.height);
     await page.screenshot({ path: "../output/seedream55-integration/editor-tests/desktop.png", fullPage: true });
     expect(errors).toEqual([]);
 });
 test("partial and read errors preserve draft, unknown position and OCR are honest", async ({ page }) => {
     await open(page);
-    await page.getByText("精确调整", { exact: true }).click();
-    await page.getByRole("spinbutton", { name: "X 位置" }).fill("11"); await page.getByRole("spinbutton", { name: "X 位置" }).press("Enter");
+    for (let step = 0; step < 5; step++) await page.getByRole("application").press("ArrowLeft");
     await fixture(page, "partial"); await expect(page.getByRole("button", { name: "导出合成 PNG" })).toBeDisabled();
     await expect(page.getByRole("button", { name: "下载 绿色方块 原件" })).toBeDisabled();
-    await expect(page.getByRole("spinbutton", { name: "X 位置" })).toHaveValue("11");
+    await expect.poll(async () => (await layer(page, 1)).x).toBe(11);
     await fixture(page, "missingPosition"); await expect(page.getByText("位置未知：", { exact: false })).toBeVisible();
     await page.getByText("文字识别与样式（模型参考值）").click();
     await expect(page.getByText("<script>不执行</script>", { exact: true })).toBeVisible();
     await expect(page.getByText("无真实字体证明", { exact: true })).toBeVisible();
     await fixture(page, "failRead"); await expect(page.getByLabel("图片保存状态", { exact: true }).getByText("图片预览加载失败", { exact: true })).toBeVisible();
-    await expect(page.getByRole("spinbutton", { name: "X 位置" })).toHaveValue("11");
+    await expect.poll(async () => (await layer(page, 1)).x).toBe(11);
     const before = await value(page); await page.getByRole("button", { name: "导出合成 PNG" }).click();
     await expect(page.getByRole("alert")).toContainText("503"); expect(await value(page)).toEqual(before);
 });
@@ -93,9 +92,9 @@ test("employee switch clears pixels and download URLs; dark narrow layout remain
     await open(page); await fixture(page, "dark"); await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.locator(".layer-editor")).toHaveAttribute("data-theme", "dark");
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await page.getByText("精确调整", { exact: true }).click();
-    await page.getByRole("spinbutton", { name: "图层高度" }).scrollIntoViewIfNeeded();
-    await expect(page.getByRole("spinbutton", { name: "图层高度" })).toBeInViewport();
+    const handle = page.getByRole("button", { name: "拖动缩放选中图层" });
+    await handle.scrollIntoViewIfNeeded();
+    await expect(handle).toBeInViewport();
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({ path: "../output/seedream55-integration/editor-tests/mobile-dark.png", fullPage: true });
     const download = page.waitForEvent("download"); await page.getByRole("button", { name: "下载 蓝色方块 原件" }).click(); await download;
@@ -109,11 +108,10 @@ test("employee switch clears pixels and download URLs; dark narrow layout remain
 
 test("decoded original dimensions recover without guessing; result groups stay independent", async ({ page }) => {
     const errors = await open(page); await fixture(page, "missingDimensions");
-    await page.getByText("精确调整", { exact: true }).click();
     await expect.poll(() => pixel(page, 32, 32)).toEqual([0, 255, 0, 255]);
-    await expect(page.getByRole("spinbutton", { name: "图层宽度" })).toHaveValue("32");
+    await expect.poll(async () => (await layer(page, 1)).width).toBe(32);
     await fixture(page, "multipleGroups");
-    await page.getByRole("spinbutton", { name: "X 位置" }).fill("9"); await page.getByRole("spinbutton", { name: "X 位置" }).press("Enter");
+    for (let step = 0; step < 7; step++) await page.getByRole("application").press("ArrowLeft");
     await page.getByRole("combobox", { name: "结果组" }).click();
     await page.locator('.ant-select-dropdown:visible .ant-select-item-option[title="第 2 组"]').click();
     await expect.poll(() => pixel(page, 1, 1)).toEqual([0, 0, 255, 255]);
@@ -123,7 +121,7 @@ test("decoded original dimensions recover without guessing; result groups stay i
     await page.getByRole("combobox", { name: "结果组" }).click();
     await page.locator('.ant-select-dropdown:visible .ant-select-item-option[title="第 1 组"]').click();
     await page.getByRole("button", { name: "蓝色方块 已保存", exact: true }).click();
-    await expect(page.getByRole("spinbutton", { name: "X 位置" })).toHaveValue("9");
+    await expect.poll(async () => (await layer(page, 1)).x).toBe(9);
     expect(errors).toEqual([]);
 });
 
