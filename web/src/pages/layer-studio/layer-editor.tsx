@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Select, Tooltip } from "antd";
+import { Download, Eye, EyeOff, ImagePlus, Layers3, RotateCcw, ScanLine, Sparkles, Trash2, Undo2 } from "lucide-react";
 import type { LayerStudioItem, LayerStudioResultDocument } from "../../../../shared/layer-studio";
 import { workspaceOwnerHeaders } from "@/services/api/workspace-owner";
 import { useUserStore } from "@/stores/use-user-store";
@@ -14,7 +15,7 @@ import {
     renderLayerStudioComposition, scaleLayerStudioEdit, updateLayerStudioEdit, validLayerStudioSize,
     type LayerStudioEditDocument, type LayerStudioLayerEdit, type LayerStudioSize,
 } from "./layer-composition";
-import { createLayerStudioMedia, layerStudioEditedItem, layerStudioFileName } from "./layer-editor-media";
+import { createLayerStudioMedia, layerStudioEditedItem, layerStudioFileName, wholeLayerBounds } from "./layer-editor-media";
 import { saveLayerStudioReference } from "./page-reference";
 import { useModuleEnabled } from "@/stores/use-module-store";
 import { uploadImage } from "@/services/image-storage";
@@ -66,7 +67,7 @@ function NumericField({ title, value, minimum, onCommit }: { title: string; valu
 function OcrDetails({ item }: { item: LayerStudioItem }) {
     const t = useUiText();
     const recognition = item.textRecognition;
-    if (!recognition) return <p className="layer-editor-muted">{t("未返回文字识别信息；不代表此图层没有文字。")}</p>;
+    if (!recognition) return null;
     return <details className="layer-editor-ocr"><summary>{t("文字识别与样式（模型参考值）")}</summary>
         {recognition.text !== undefined && <pre>{recognition.text ? <DisplayText text={recognition.text} /> : t("（返回文本为空）")}</pre>}
         {recognition.lines?.map((line, lineIndex) => <div key={`line-${lineIndex}`} className="layer-editor-ocr-line">
@@ -112,7 +113,8 @@ function SessionEditor({ document: result, value, onChange, onRefresh, onResume,
     const group = groups.find(candidate => candidate.index === groupIndex) || groups[0];
     const selectedItem = group?.items.find(item => item.index === edit.selectedIndex);
     const selected = edit.layers.find(layer => layer.index === selectedItem?.index);
-    const gesture = useRef<{ id: number; kind: "move" | "scale"; x: number; y: number; start: LayerStudioLayerEdit; before: LayerStudioEditDocument } | null>(null);
+    const gesture = useRef<{ id: number; kind: "move" | "scale"; x: number; y: number; start: LayerStudioLayerEdit; bounds: typeof wholeLayerBounds; before: LayerStudioEditDocument } | null>(null);
+    const selectionBounds = selectedItem && selected && media ? media.opaqueBounds(layerStudioEditedItem(selectedItem, selected.replacement)) : wholeLayerBounds;
     const operation = useRef<AbortController | null>(null);
     const assertOwner = () => { if (currentOwner() !== owner) throw new Error("员工会话已变化，已停止图层操作"); };
     const commit = (next: LayerStudioEditDocument, before = editRef.current) => {
@@ -202,7 +204,7 @@ function SessionEditor({ document: result, value, onChange, onRefresh, onResume,
         const layer = editRef.current.layers.find(candidate => candidate.index === item?.index);
         if (!item || !layer) return;
         event.preventDefault(); event.stopPropagation(); select(item);
-        gesture.current = { id: event.pointerId, kind, ...point, start: { ...layer }, before: editRef.current };
+        gesture.current = { id: event.pointerId, kind, ...point, start: { ...layer }, bounds: selectionBounds, before: editRef.current };
         stage.current.setPointerCapture(event.pointerId); stage.current.focus();
     };
     const move = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -213,9 +215,10 @@ function SessionEditor({ document: result, value, onChange, onRefresh, onResume,
         let change: Partial<LayerStudioLayerEdit>;
         if (active.kind === "move") change = { x: active.start.x + dx, y: active.start.y + dy };
         else {
-            const width = Math.max(1, active.start.width + dx);
-            const height = lockAspect ? width / active.start.width * active.start.height : Math.max(1, active.start.height + dy);
-            change = { width, height };
+            const width = Math.max(lockAspect ? Math.max(1, active.start.width / active.start.height) : 1, active.start.width + dx / active.bounds.width);
+            const height = lockAspect ? width / active.start.width * active.start.height : Math.max(1, active.start.height + dy / active.bounds.height);
+            change = { width, height, x: active.start.x + (active.start.width - width) * active.bounds.left,
+                y: active.start.y + (active.start.height - height) * active.bounds.top };
         }
         try { const next = updateLayerStudioEdit(editRef.current, active.start.index, change); setLocal(next); editRef.current = next; }
         catch (error) { setFailure(errorText(error)); }
@@ -303,15 +306,15 @@ function SessionEditor({ document: result, value, onChange, onRefresh, onResume,
     const positionKnown = selectedItem && group?.size && (selectedItem.role !== "layer" || layerStudioBoxRect(selectedItem.boundingBox, group.size));
     const editableObject = selectedItem?.role === "layer" && selectedItem.state === "saved" && selected;
     return <section className="layer-editor" data-theme={theme} aria-label={t("图层重组编辑器")}>
-        <header className="layer-editor-toolbar"><div><h3>{t("编辑对象")}</h3><p>{t("已保存 {saved} / {total} 个原件 · 调整不会改动原图", { saved: savedCount, total: result.expectedOutputCount })}</p></div>
+        <header className="layer-editor-toolbar"><h3><Layers3 size={18} aria-hidden />{t("编辑对象")}</h3>
             <div className="layer-editor-actions">{groups.length > 1 && <label>{t("结果组 ")}<Select aria-label={t("结果组")} className="min-w-28" value={group?.index} onChange={value => {
                 const next = groups.find(candidate => candidate.index === value);
                 if (next) { setGroupIndex(next.index); commit({ ...edit, selectedIndex: next.items[0]?.index ?? null }); }
             }} options={groups.map(candidate => ({ value: candidate.index, label: t("第 {index} 组", { index: candidate.index + 1 }) }))} /></label>}
-                <button type="button" disabled={busy || !undo.length} onClick={restore}>{t("撤销")}</button>
-                <button type="button" disabled={busy || !canExport} aria-pressed={comparing} onClick={() => setComparison(comparing ? null : 50)}>{t("布局对比")}</button>
-                <button type="button" onClick={reset} disabled={busy || !group?.size}>{t("复位当前组")}</button>
-                <button type="button" className="layer-editor-primary" onClick={exportPng} disabled={busy || !canExport}>{busy ? t("处理中…") : t("导出合成 PNG")}</button>
+                <button type="button" disabled={busy || !undo.length} onClick={restore}><Undo2 size={15} aria-hidden />{t("撤销")}</button>
+                <button type="button" disabled={busy || !canExport} aria-pressed={comparing} onClick={() => setComparison(comparing ? null : 50)}><ScanLine size={15} aria-hidden />{t("布局对比")}</button>
+                <button type="button" onClick={reset} disabled={busy || !group?.size}><RotateCcw size={15} aria-hidden />{t("复位当前组")}</button>
+                <button type="button" className="layer-editor-primary" onClick={exportPng} disabled={busy || !canExport}><Download size={15} aria-hidden />{busy ? t("处理中…") : t("导出合成 PNG")}</button>
                 <button type="button" onClick={exportPsd} disabled={busy||!canExport} title={!canExport?t("原件尚未全部保存，不能导出 PSD"):undefined}>{t("导出 PSD")}{psdProgress?" "+psdProgress:""}</button></div>
         </header>
         {failure && <div role="alert" className="layer-editor-warning">{layerStudioUiMessage(failure)}</div>}
@@ -326,17 +329,17 @@ function SessionEditor({ document: result, value, onChange, onRefresh, onResume,
                     patch({ x: selected.x + (event.key === "ArrowLeft" ? -distance : event.key === "ArrowRight" ? distance : 0), y: selected.y + (event.key === "ArrowUp" ? -distance : event.key === "ArrowDown" ? distance : 0) });
                 }}><canvas ref={visibleCanvas} aria-label={t("图层合成预览")} />
                 {comparing && <div className="layer-editor-compare-view" style={{ clipPath: `inset(0 ${100 - comparison}% 0 0)` }}><canvas ref={comparisonCanvas} aria-label={t("初始布局预览")} /></div>}
-                {!comparing && selected?.visible && selectedItem?.role !== "base" && <div className="layer-editor-selection" data-testid="layer-selection" style={{ left: `${selected.x / group.size.width * 100}%`, top: `${selected.y / group.size.height * 100}%`, width: `${selected.width / group.size.width * 100}%`, height: `${selected.height / group.size.height * 100}%` }}>
+                {!comparing && selected?.visible && selectedItem?.role !== "base" && <div className="layer-editor-selection" data-testid="layer-selection" style={{ left: `${(selected.x + selected.width * selectionBounds.left) / group.size.width * 100}%`, top: `${(selected.y + selected.height * selectionBounds.top) / group.size.height * 100}%`, width: `${selected.width * selectionBounds.width / group.size.width * 100}%`, height: `${selected.height * selectionBounds.height / group.size.height * 100}%` }}>
                     <span title={locale === "en-US" ? selectedItem?.name : undefined}>{selectedItem && label(selectedItem, t, display)}</span><div className="layer-editor-handle" role="button" aria-label={t("拖动缩放选中图层")} tabIndex={-1} onPointerDown={event => begin(event, "scale")} /></div>}
             </div> : <p className="layer-editor-muted">{t("底图原件或尺寸尚未就绪，未猜测画布尺寸。可查询原任务后继续。")}</p>}</div>
             {comparison !== null && <label className="layer-editor-compare"><span>{t("初始布局")}</span><input type="range" min="0" max="100" value={comparison} aria-label={t("初始与当前布局对比")} onChange={event => setComparison(Number(event.target.value))} /><span>{t("当前布局")}</span></label>}
             {editableObject && !comparing && <div className="layer-editor-object-tools">
                 <strong>{label(selectedItem, t, display)}</strong>
-                <button type="button" disabled={busy} onClick={() => patch({ visible: !selected.visible })}>{t(selected.visible ? "从画面移除" : "恢复对象")}</button>
-                <label className="layer-editor-replace">{t("替换对象")}<input type="file" aria-label={t("替换对象")} accept="image/png,image/jpeg" disabled={busy} onChange={event => {
+                <button type="button" disabled={busy} onClick={() => patch({ visible: !selected.visible })}><Trash2 size={15} aria-hidden />{t(selected.visible ? "从画面移除" : "恢复对象")}</button>
+                <label className="layer-editor-replace"><ImagePlus size={15} aria-hidden />{t("替换对象")}<input type="file" aria-label={t("替换对象")} accept="image/png,image/jpeg" disabled={busy} onChange={event => {
                     const file = event.target.files?.[0]; event.target.value = ""; if (file) replaceObject(file);
                 }} /></label>
-                {canEditWithAi && <button type="button" disabled={busy} onClick={editWithAi}>{t("带入 AI 修改")}</button>}
+                {canEditWithAi && <button type="button" disabled={busy} onClick={editWithAi}><Sparkles size={15} aria-hidden />{t("带入 AI 修改")}</button>}
             </div>}
             <footer className="layer-editor-canvas-status"><span>{group?.size ? `${group.size.width} × ${group.size.height} px` : t("等待底图尺寸")}{rendering ? t(" · 预览更新中") : ""}</span><span>{t("拖动移动 · 角点缩放 · 方向键微调")}</span></footer>
             {(renderIssues.length > 0 || savedCount < result.expectedOutputCount) && <div className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm text-destructive" aria-label={t("图片保存状态")}>
@@ -352,14 +355,14 @@ function SessionEditor({ document: result, value, onChange, onRefresh, onResume,
                 const layer = edit.layers.find(candidate => candidate.index === item.index);
                 const thumbnail = media?.thumbnail(layerStudioEditedItem(item, layer?.replacement));
                 return <div className={`layer-editor-row${item.index === selectedItem?.index ? " is-selected" : ""}`} key={item.index} role="listitem">
-                    <input type="checkbox" aria-label={t("显示 {name}", { name: label(item, t, display) })} checked={layer?.visible ?? true} disabled={!layer || busy} onChange={event => commit(updateLayerStudioEdit(edit, item.index, { visible: event.target.checked }))} />
+                    <label className="layer-editor-visibility">{layer?.visible === false ? <EyeOff size={16} aria-hidden /> : <Eye size={16} aria-hidden />}<input type="checkbox" aria-label={t("显示 {name}", { name: label(item, t, display) })} checked={layer?.visible ?? true} disabled={!layer || busy} onChange={event => commit(updateLayerStudioEdit(edit, item.index, { visible: event.target.checked }))} /></label>
                     <button type="button" aria-pressed={item.index === selectedItem?.index} onClick={() => select(item)} className="layer-editor-select">{thumbnail && <img className="layer-editor-thumbnail" src={thumbnail} alt="" />}<span title={locale === "en-US" ? item.name : undefined}>{label(item, t, display)}</span><small>{item.state === "saved" ? item.role === "base" ? t("底图原件") : t("已保存") : t("原件待保存")}</small></button>
-                    <Tooltip title={item.state !== "saved" ? t("原件保存后即可下载") : t("下载原始文件")}><button type="button" aria-label={t("下载 {name} 原件", { name: label(item, t, display) })} disabled={item.state !== "saved" || busy} onClick={() => downloadOriginal(item)}>↓</button></Tooltip>
+                    <Tooltip title={item.state !== "saved" ? t("原件保存后即可下载") : t("下载原始文件")}><button type="button" aria-label={t("下载 {name} 原件", { name: label(item, t, display) })} disabled={item.state !== "saved" || busy} onClick={() => downloadOriginal(item)}><Download size={16} aria-hidden /></button></Tooltip>
                 </div>;
             })}</div>
             {selectedItem && <div className="layer-editor-inspector"><h4 title={locale === "en-US" ? selectedItem.name : undefined}>{label(selectedItem, t, display)}</h4>{selectedItem.description && <p className="layer-editor-muted"><DisplayText text={selectedItem.description} /></p>}
                 {!positionKnown && <p className="layer-editor-warning">{t("位置未知：以原尺寸居中作为手动起点，非模型返回定位。请自行调整。")}</p>}
-                {selected ? <><fieldset disabled={busy}><legend>{t("位置与尺寸")}</legend><div className="layer-editor-fields">
+                {selected ? <><details className="layer-editor-precision"><summary>{t("精确调整")}</summary><fieldset disabled={busy} aria-label={t("位置与尺寸")}><div className="layer-editor-fields">
                     <NumericField title={t("X 位置")} value={selected.x} onCommit={x => patch({ x })} /><NumericField title={t("Y 位置")} value={selected.y} onCommit={y => patch({ y })} />
                     <NumericField title={t("图层宽度")} minimum={1} value={selected.width} onCommit={width => patch({ width, ...(lockAspect ? { height: width / selected.width * selected.height } : {}) })} />
                     <NumericField title={t("图层高度")} minimum={1} value={selected.height} onCommit={height => patch({ height, ...(lockAspect ? { width: height / selected.height * selected.width } : {}) })} />
@@ -368,10 +371,9 @@ function SessionEditor({ document: result, value, onChange, onRefresh, onResume,
                         const ratio = Number(scalePercent) / 100;
                         if (Number.isFinite(ratio) && ratio >= 0.01 && ratio <= 100) { patch(scaleLayerStudioEdit(selected, Math.max(1, selected.width * ratio), Math.max(1, selected.height * ratio))); setScalePercent("100"); }
                     }}>{t("应用缩放")}</button></div>
-                </fieldset><div className="layer-editor-actions"><button type="button" disabled={busy} onClick={() => group && commit(moveLayerStudioOrder(edit, group, selected.index, 1))}>{t("上移一层")}</button><button type="button" disabled={busy} onClick={() => group && commit(moveLayerStudioOrder(edit, group, selected.index, -1))}>{t("下移一层")}</button><button type="button" disabled={busy || !group?.size} onClick={() => {
+                </fieldset></details><div className="layer-editor-actions"><button type="button" disabled={busy} onClick={() => group && commit(moveLayerStudioOrder(edit, group, selected.index, 1))}>{t("上移一层")}</button><button type="button" disabled={busy} onClick={() => group && commit(moveLayerStudioOrder(edit, group, selected.index, -1))}>{t("下移一层")}</button><button type="button" disabled={busy || !group?.size} onClick={() => {
                     if (!group?.size) return; const rect = initialLayerStudioRect(selectedItem, group.size, dimensions); if (rect) patch(rect); setScalePercent("100");
                 }}>{t("复位位置")}</button></div></> : <p className="layer-editor-muted">{t("尺寸尚未就绪，暂不可调整。")}</p>}
-                <p className="layer-editor-muted">{t("文件尺寸：")}{selectedItem.width ?? dimensions.get(selectedItem.index)?.width ?? t("未知")} × {selectedItem.height ?? dimensions.get(selectedItem.index)?.height ?? t("未知")}{t(" px；文件分辨率不等于画布中的摆放尺寸。")}</p>
                 <OcrDetails item={selectedItem} />
             </div>}
         </aside></div>

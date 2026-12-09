@@ -173,6 +173,7 @@ test("Doubao partial 1-of-2 results show one save warning, block export and reco
     await noTopTaskStrip(page);
     const task = [...fixture.api.tasks.values()][0], requestId = fixture.api.submissions[0].requestId;
     expect(fixture.api.submissions).toHaveLength(1); expect(fixture.recoveries).toEqual([]);
+    await results.getByText("精确调整", { exact: true }).click();
     const position = results.getByRole("spinbutton", { name: "X 位置", exact: true });
     await position.fill("24"); await position.press("Tab");
     const tabs = results.getByRole("tablist", { name: "结果与历史", exact: true });
@@ -192,6 +193,7 @@ test("Doubao partial 1-of-2 results show one save warning, block export and reco
     await page.screenshot({ path: resolve(output, "doubao-partial-desktop.png"), fullPage: true, animations: "disabled" });
     await page.reload();
     await expect(warning).toContainText("部分图片保存失败（1/2）");
+    await results.getByText("精确调整", { exact: true }).click();
     await expect(position).toHaveValue("24");
     expect(fixture.api.submissions).toHaveLength(1); expect(fixture.recoveries).toEqual([]);
     await page.setViewportSize({ width: 390, height: 844 });

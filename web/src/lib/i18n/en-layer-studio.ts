@@ -5,6 +5,7 @@ const enLayerStudio: Record<string, string> = {
     "撤销": "Undo",
     "展开画布": "Expand canvas",
     "显示创作设置": "Show creation settings",
+    "精确调整": "Precise adjustment",
     "编辑对象": "Edit objects",
     "布局对比": "Compare layouts",
     "初始布局": "Initial layout",

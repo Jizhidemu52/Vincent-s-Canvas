@@ -5,6 +5,21 @@ import { bytesToHex } from "@noble/hashes/utils";
 
 const MAX_CACHED_BYTES = 64 * 1024 * 1024;
 const MASK_EDGE = 128;
+const HIT_ALPHA = 24;
+export const wholeLayerBounds = { left: 0, top: 0, width: 1, height: 1 };
+
+function getOpaqueBounds(data: Uint8ClampedArray) {
+    let left = MASK_EDGE, top = MASK_EDGE, right = 0, bottom = 0;
+    for (let y = 0; y < MASK_EDGE; y++) {
+        for (let x = 0; x < MASK_EDGE; x++) {
+            if (data[(y * MASK_EDGE + x) * 4 + 3]! <= HIT_ALPHA) continue;
+            left = Math.min(left, x); top = Math.min(top, y);
+            right = Math.max(right, x + 1); bottom = Math.max(bottom, y + 1);
+        }
+    }
+    if (right <= left || bottom <= top) return wholeLayerBounds;
+    return { left: left / MASK_EDGE, top: top / MASK_EDGE, width: (right - left) / MASK_EDGE, height: (bottom - top) / MASK_EDGE };
+}
 const PREVIEW_PIXEL_BUDGET = 12 * 1024 * 1024;
 
 export function layerStudioEditedItem(item: LayerStudioItem, replacement?: LayerStudioLayerEdit["replacement"]): LayerStudioItem {
@@ -43,7 +58,7 @@ export function createLayerStudioMedia(options: {
     const previews = new Map<string, Promise<LayerStudioImage>>();
     const previewCount = Math.max(1, options.previewCount ?? 1);
     const previewEdge = Math.min(1200, Math.floor(Math.sqrt(PREVIEW_PIXEL_BUDGET / (2 * previewCount))));
-    const masks = new Map<string, { data: Uint8ClampedArray; thumbnail: string }>();
+    const masks = new Map<string, { data: Uint8ClampedArray; thumbnail: string; bounds: typeof wholeLayerBounds }>();
     const maskKey = (item: LayerStudioItem) => `${item.assetId}:${item.sha256 || ""}`;
     const objectUrls = new Map<string, ReturnType<typeof setTimeout> | null>();
     const createUrl = options.createObjectUrl || ((blob: Blob) => URL.createObjectURL(blob));
@@ -138,7 +153,7 @@ export function createLayerStudioMedia(options: {
                     const factor = 40 / Math.max(width, height);
                     context.drawImage(image, (40 - width * factor) / 2, (40 - height * factor) / 2, width * factor, height * factor);
                     if (masks.size >= 128) masks.delete(masks.keys().next().value!);
-                    masks.set(maskKey(item), { data, thumbnail: canvas.toDataURL() });
+                    masks.set(maskKey(item), { data, thumbnail: canvas.toDataURL(), bounds: getOpaqueBounds(data) });
                 }
             }
             return { image, width, height, dispose: release };
@@ -183,9 +198,9 @@ export function createLayerStudioMedia(options: {
         const mask = masks.get(maskKey(item));
         const x = Math.min(MASK_EDGE - 1, Math.floor(u * MASK_EDGE));
         const y = Math.min(MASK_EDGE - 1, Math.floor(v * MASK_EDGE));
-        return Boolean(mask && mask.data[(y * MASK_EDGE + x) * 4 + 3]! > 24);
+        return Boolean(mask && mask.data[(y * MASK_EDGE + x) * 4 + 3]! > HIT_ALPHA);
     };
-    return { readOriginal, readImage, readPreview, download, assertCurrent, opaqueAt, thumbnail: (item: LayerStudioItem) => masks.get(maskKey(item))?.thumbnail,
+    return { readOriginal, readImage, readPreview, download, assertCurrent, opaqueAt, opaqueBounds: (item: LayerStudioItem) => masks.get(maskKey(item))?.bounds || wholeLayerBounds, thumbnail: (item: LayerStudioItem) => masks.get(maskKey(item))?.thumbnail,
         dispose() {
             controller.abort();
             for (const url of objectUrls.keys()) releaseUrl(url);

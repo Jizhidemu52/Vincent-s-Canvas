@@ -76,6 +76,7 @@ test("generation uses anonymous one-shot contract and persists before POST; refr
     await expect(pane(page).getByLabel("生成状态")).toContainText("生成成功");
     expect(studio.api.submissions).toHaveLength(1);
     await expect(page.locator("body")).not.toContainText(/seedream|apimart|E2E GPT Image/i);
+    await pane(page).getByText("精确调整", { exact: true }).click();
     const position = pane(page).getByRole("spinbutton", { name: "X 位置", exact: true });
     await position.fill("24"); await position.press("Tab");
     await expect.poll(() => page.evaluate(async () => {
@@ -85,6 +86,7 @@ test("generation uses anonymous one-shot contract and persists before POST; refr
         return x;
     })).toBe(24);
     await page.reload();
+    await pane(page).getByText("精确调整", { exact: true }).click();
     await expect(pane(page).getByRole("spinbutton", { name: "X 位置", exact: true })).toHaveValue("24");
     await page.screenshot({ path: "../output/seedream55-integration/page-desktop.png", fullPage: true });
 });
@@ -222,6 +224,7 @@ test("missing layer recovery is actionable in the editor and preserves edits wit
     await pane(page).getByLabel("上传参考图片", { exact: true }).setInputFiles({ name: "original.png", mimeType: "image/png", buffer: IMAGE });
     await pane(page).getByRole("button", { name: "开始拆分", exact: true }).click();
     await expect(pane(page).getByLabel("生成状态")).toContainText("生成成功");
+    await pane(page).getByText("精确调整", { exact: true }).click();
     const position = pane(page).getByRole("spinbutton", { name: "X 位置", exact: true });
     await position.fill("24"); await position.press("Tab");
     const task = [...studio.api.tasks.values()][0];
@@ -258,6 +261,7 @@ test("missing layer recovery is actionable in the editor and preserves edits wit
     await expect(pane(page).getByLabel("生成状态")).toContainText("生成成功");
     await expect(recovery).toHaveCount(0);
     await expect(pane(page).getByRole("button", { name: "导出合成 PNG", exact: true })).toBeEnabled();
+    await pane(page).getByText("精确调整", { exact: true }).click();
     await expect(position).toHaveValue("24");
     expect(studio.recoveries).toBe(1); expect(studio.api.submissions).toHaveLength(1);
     await expect(pane(page).getByRole("list", { name: "图层列表，最上方在最前景" }).getByRole("listitem")).toHaveCount(5);

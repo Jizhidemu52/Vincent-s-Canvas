@@ -44,6 +44,8 @@ test("same geometry renders preview and PNG with alpha, original byte hash retai
 test("selection, drag, resize, numeric edits, ordering, visibility, reset and persistence", async ({ page }) => {
     const errors = await open(page);
     await page.getByRole("button", { name: "蓝色方块 已保存", exact: true }).click();
+    await expect(page.getByRole("spinbutton", { name: "图层宽度" })).toBeHidden();
+    await page.getByText("精确调整", { exact: true }).click();
     await expect(page.getByRole("spinbutton", { name: "图层宽度" })).toHaveValue("32");
     const stage = page.getByRole("application"), box = (await stage.boundingBox())!;
     const decodes = await page.evaluate(() => (window as any).layerEditorFixture.decodes);
@@ -71,6 +73,7 @@ test("selection, drag, resize, numeric edits, ordering, visibility, reset and pe
 });
 test("partial and read errors preserve draft, unknown position and OCR are honest", async ({ page }) => {
     await open(page);
+    await page.getByText("精确调整", { exact: true }).click();
     await page.getByRole("spinbutton", { name: "X 位置" }).fill("11"); await page.getByRole("spinbutton", { name: "X 位置" }).press("Enter");
     await fixture(page, "partial"); await expect(page.getByRole("button", { name: "导出合成 PNG" })).toBeDisabled();
     await expect(page.getByRole("button", { name: "下载 绿色方块 原件" })).toBeDisabled();
@@ -88,6 +91,7 @@ test("employee switch clears pixels and download URLs; dark narrow layout remain
     await open(page); await fixture(page, "dark"); await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.locator(".layer-editor")).toHaveAttribute("data-theme", "dark");
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.getByText("精确调整", { exact: true }).click();
     await page.getByRole("spinbutton", { name: "图层高度" }).scrollIntoViewIfNeeded();
     await expect(page.getByRole("spinbutton", { name: "图层高度" })).toBeInViewport();
     await page.evaluate(() => window.scrollTo(0, 0));
@@ -103,6 +107,7 @@ test("employee switch clears pixels and download URLs; dark narrow layout remain
 
 test("decoded original dimensions recover without guessing; result groups stay independent", async ({ page }) => {
     const errors = await open(page); await fixture(page, "missingDimensions");
+    await page.getByText("精确调整", { exact: true }).click();
     await expect.poll(() => pixel(page, 32, 32)).toEqual([0, 255, 0, 255]);
     await expect(page.getByRole("spinbutton", { name: "图层宽度" })).toHaveValue("32");
     await fixture(page, "multipleGroups");

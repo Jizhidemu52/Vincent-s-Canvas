@@ -8,10 +8,16 @@
     --le-accent-text: var(--primary-foreground, #fff);
     --le-tint: color-mix(in srgb, var(--le-accent) 10%, var(--le-bg));
     --le-check: var(--border, #e5e8ed);
+    --le-stage: oklch(0.24 0.017 165);
+    --le-stage-bar: oklch(0.3 0.018 165);
+    --le-stage-line: oklch(0.42 0.021 165);
+    --le-stage-text: oklch(0.94 0.015 165);
+    --le-stage-muted: oklch(0.77 0.022 165);
+    --le-selection: oklch(0.76 0.14 164);
     color: var(--le-text);
     background: var(--le-bg);
     border: 1px solid var(--le-line);
-    border-radius: 12px;
+    border-radius: 16px;
     overflow: hidden;
     font-size: 14px;
     line-height: 1.5;
@@ -26,6 +32,9 @@
     --le-accent: var(--primary, #8db3ff);
     --le-accent-text: var(--primary-foreground, #17202c);
     --le-check: var(--border, #273342);
+    --le-stage: oklch(0.19 0.014 165);
+    --le-stage-bar: oklch(0.25 0.017 165);
+    --le-stage-line: oklch(0.39 0.022 165);
 }
 .layer-editor * {
     box-sizing: border-box;
@@ -81,13 +90,25 @@
     justify-content: space-between;
     align-items: center;
     gap: 16px;
-    padding: 16px 24px;
+    min-height: 60px;
+    padding: 10px 20px;
     border-bottom: 1px solid var(--le-line);
 }
-.layer-editor-toolbar p {
-    font-size: 14px;
-    color: var(--le-muted);
-    margin-top: 4px;
+.layer-editor-toolbar h3,
+.layer-editor-toolbar button,
+.layer-editor-object-tools button {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    white-space: nowrap;
+}
+.layer-editor-toolbar button:not(.layer-editor-primary) {
+    border-color: transparent;
+    background: transparent;
+}
+.layer-editor-toolbar button[aria-pressed="true"] {
+    background: var(--le-tint);
+    border-color: var(--le-line);
 }
 .layer-editor-actions {
     display: flex;
@@ -106,13 +127,14 @@
 }
 .layer-editor-layout {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 290px;
+    grid-template-columns: minmax(0, 1fr) 272px;
     align-items: start;
 }
 .layer-editor-workspace {
     min-width: 0;
-    padding: 20px;
-    background: var(--le-panel);
+    padding: 22px;
+    color: var(--le-stage-text);
+    background: var(--le-stage);
     align-self: stretch;
 }
 .layer-editor-stage-wrap {
@@ -137,7 +159,8 @@
         0 10px,
         10px -10px,
         -10px 0;
-    box-shadow: none;
+    border-radius: 4px;
+    box-shadow: 0 10px 32px color-mix(in oklab, var(--le-stage) 70%, black);
     touch-action: none;
 }
 .layer-editor-stage canvas {
@@ -149,7 +172,7 @@
 }
 .layer-editor-selection {
     position: absolute;
-    border: 1.5px solid var(--le-accent);
+    border: 2px solid var(--le-selection);
     pointer-events: none;
 }
 .layer-editor-selection > span {
@@ -158,9 +181,10 @@
     left: 0;
     max-width: 200px;
     transform: translateY(-100%);
-    background: var(--le-accent);
-    color: var(--le-accent-text);
-    padding: 4px 8px;
+    background: var(--le-selection);
+    color: var(--le-stage);
+    border-radius: 5px 5px 0 0;
+    padding: 3px 8px;
     font-size: 13px;
     white-space: nowrap;
     overflow: hidden;
@@ -172,8 +196,8 @@
     bottom: -7px;
     width: 14px;
     height: 14px;
-    border: 2px solid var(--le-accent);
-    background: var(--le-bg);
+    border: 2px solid var(--le-stage);
+    background: var(--le-selection);
     cursor: nwse-resize;
     pointer-events: auto;
 }
@@ -190,14 +214,44 @@
     gap: 8px;
     padding-top: 12px;
 }
+.layer-editor-object-tools {
+    width: fit-content;
+    max-width: 100%;
+    margin: 14px auto 0;
+    padding: 5px;
+    border: 1px solid var(--le-stage-line);
+    border-radius: 10px;
+    background: var(--le-stage-bar);
+    gap: 2px;
+}
 .layer-editor-object-tools strong {
-    flex: 1 1 100%;
-    overflow-wrap: anywhere;
+    display: inline-block;
+    max-width: 180px;
+    padding: 0 10px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: 13px;
+}
+.layer-editor-object-tools button,
+.layer-editor-object-tools .layer-editor-replace {
+    border-color: transparent;
+    background: transparent;
+    min-height: 34px;
+    padding: 6px 10px;
+    line-height: 1.25;
+    font-size: 13px;
+}
+.layer-editor-object-tools button:hover:enabled,
+.layer-editor-object-tools .layer-editor-replace:hover {
+    background: var(--le-stage-line);
+    border-color: transparent;
 }
 .layer-editor-replace {
     position: relative;
     display: inline-flex;
     align-items: center;
+    gap: 8px;
     padding: 8px 12px;
     min-height: 38px;
     border: 1px solid var(--le-line);
@@ -215,22 +269,29 @@
     opacity: 0;
     cursor: pointer;
 }
+.layer-editor-compare {
+    max-width: 540px;
+    margin: 6px auto 0;
+    color: var(--le-stage-muted);
+    font-size: 13px;
+}
 .layer-editor-compare input {
     flex: 1;
     min-width: 60px;
-    accent-color: var(--le-accent);
+    accent-color: var(--le-selection);
 }
 .layer-editor-canvas-status {
     display: flex;
     flex-wrap: wrap;
     justify-content: space-between;
     gap: 8px;
-    color: var(--le-muted);
-    font-size: 13px;
+    color: var(--le-stage-muted);
+    font-size: 12px;
     margin-top: 12px;
 }
 .layer-editor-sidebar {
-    padding: 16px;
+    padding: 16px 14px;
+    background: var(--le-bg);
     border-left: 1px solid var(--le-line);
     min-width: 0;
 }
@@ -257,11 +318,35 @@
     border: 1px solid transparent;
     border-radius: 8px;
     padding: 4px;
+    background: transparent;
+}
+.layer-editor-row:hover,
+.layer-editor-row.is-selected {
     background: var(--le-panel);
 }
 .layer-editor-row.is-selected {
-    border-color: var(--le-accent);
-    background: var(--le-tint);
+    border-color: var(--le-line);
+}
+.layer-editor-visibility {
+    position: relative;
+    display: grid;
+    place-items: center;
+    flex: 0 0 26px;
+    height: 32px;
+    cursor: pointer;
+    color: var(--le-muted);
+}
+.layer-editor-visibility input[type="checkbox"] {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
+}
+.layer-editor-visibility:focus-within {
+    outline: 2px solid var(--le-accent);
+    border-radius: 5px;
 }
 .layer-editor button.layer-editor-select {
     display: grid;
@@ -298,8 +383,13 @@
     color: var(--le-muted);
 }
 .layer-editor-row > button:last-child {
-    padding: 4px 8px;
+    display: grid;
+    place-items: center;
+    padding: 4px 5px;
     min-height: 32px;
+    border-color: transparent;
+    background: transparent;
+    color: var(--le-muted);
 }
 .layer-editor-inspector {
     border-top: 1px solid var(--le-line);
@@ -315,10 +405,13 @@
     margin: 0;
     min-width: 0;
 }
-.layer-editor-inspector legend {
-    font-size: 14px;
+.layer-editor-precision > summary {
+    cursor: pointer;
+    padding: 6px 0;
     color: var(--le-muted);
-    margin-bottom: 8px;
+}
+.layer-editor-precision[open] > summary {
+    padding-bottom: 10px;
 }
 .layer-editor-fields {
     display: grid;

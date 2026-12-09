@@ -82,6 +82,7 @@ test("English display translates layer content while Chinese, source data and ca
     await pane(page).getByLabel("请求文字 OCR", { exact: true }).check();
     await pane(page).getByRole("button", { name: "开始拆分", exact: true }).click();
     await expect(pane(page).getByLabel("生成状态")).toHaveText("生成成功");
+    await pane(page).getByText("精确调整", { exact: true }).click();
     await expect(pane(page).getByRole("spinbutton", { name: "X 位置", exact: true })).toHaveValue("16");
     await pane(page).getByText("文字识别与样式（模型参考值）", { exact: true }).click();
     await expect(pane(page)).toContainText("微软雅黑");
