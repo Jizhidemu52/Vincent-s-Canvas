@@ -3,8 +3,9 @@ import type { ReferenceImage } from "@/types/image";
 import { generationDraftInput } from "@/services/api/generation-history";
 import type { TaskRecoveryKind } from "@/services/api/task-result-reconciliation";
 import { matchesWorkbenchTask, DEFAULT_WORKBENCH_TASK } from "@/lib/workbench-task-state";
+import type { NanoBananaQuickAction } from "../../../../shared/nano-banana-image-options";
 
-export type ImageRequestSnapshot = { text: string; promptInput?: import("../../../../shared/prompt-contracts").PromptInputData; config: AiConfig; references: ReferenceImage[] };
+export type ImageRequestSnapshot = { text: string; promptInput?: import("../../../../shared/prompt-contracts").PromptInputData; config: AiConfig; references: ReferenceImage[]; nanoBananaQuickAction?: NanoBananaQuickAction };
 export type PendingImage = {
     id: string;
     ownerId: string;
@@ -38,7 +39,7 @@ export function imageInvestigationMessage(record: PendingImage, fallback: string
 export function snapshotImageRequest(snapshot: ImageRequestSnapshot): ImageRequestSnapshot {
     // Only image parameters are durable; legacy browser provider credentials
     // and unrelated channel settings must never enter task history.
-    return structuredClone({ text: snapshot.text, promptInput: snapshot.promptInput, config: { ...defaultConfig, ...generationDraftInput(snapshot.config, snapshot.text).config }, references: snapshot.references });
+    return structuredClone({ text: snapshot.text, promptInput: snapshot.promptInput, config: { ...defaultConfig, ...generationDraftInput(snapshot.config, snapshot.text).config }, references: snapshot.references, nanoBananaQuickAction: snapshot.nanoBananaQuickAction });
 }
 
 export function pendingImagesForWorkspace(records: PendingImage[], ownerId: string, tool: string, workspaceId = DEFAULT_WORKBENCH_TASK) {

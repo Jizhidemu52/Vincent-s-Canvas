@@ -3,6 +3,7 @@ import { nanoid } from "nanoid";
 import { useUserStore } from "@/stores/use-user-store";
 import type { CanvasNodeData } from "@/types/canvas";
 import type { CanvasImageTaskScope } from "./canvas-image-task-runtime";
+import type { NanoBananaQuickAction } from "../../../../shared/nano-banana-image-options";
 import type { ToolKey } from "../../../../shared/feature-catalog";
 
 type Input = {
@@ -34,9 +35,9 @@ export function useCanvasImageTasks({ projectId, nodes, setNodes, saveQueue, gen
             return createRuntime({ nodes, setNodes, saveQueue, scope: activeScope, ownerId, generating });
         };
         return {
-            async createOptions(nodeId: string, controller: AbortController, onSubmitted?: () => void, toolKey?: ToolKey) {
+            async createOptions(nodeId: string, controller: AbortController, onSubmitted?: () => void, toolKey?: ToolKey, nanoBananaQuickAction?: NanoBananaQuickAction) {
                 const requestId = nanoid();
-                return (await loadRuntime()).createOptions(nodeId, controller, requestId, onSubmitted, toolKey);
+                return (await loadRuntime()).createOptions(nodeId, controller, requestId, onSubmitted, toolKey, nanoBananaQuickAction);
             },
             async recoverPending(nodeId?: string, signal?: AbortSignal) {
                 try {

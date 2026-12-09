@@ -17,6 +17,7 @@ import { isQuickImageTool, quickImageAction, type QuickImageAction } from "@/lib
 import { imageAgentGenerationParameters, type ImageAgentGenerationOptions } from "@/lib/image-agent-generation-parameters";
 import { ImageAgentPlanningError, isImageAgentPlanningIssue, IMAGE_AGENT_REPAIR_CODES } from "../../../../shared/image-agent-iteration";
 import { imageAgentVisionError } from "../../../../shared/image-agent-capabilities";
+import { nanoBananaQuickRequest, type NanoBananaQuickAction } from "../../../../shared/nano-banana-image-options";
 
 export type AiTextMessage = {
     role: "system" | "user" | "assistant";
@@ -47,8 +48,9 @@ type ResponseInputItem = { role: "system" | "user" | "assistant"; content: strin
 type ResponseApiToolDefinition = { type: "function"; name: string; description?: string; parameters: Record<string, unknown>; strict?: boolean };
 
 const CLAUDE_EMPTY_RESPONSE_RETRY_TOKENS = 8192;
+type ImageWorkbenchRequestOptions = RequestOptions & { nanoBananaQuickAction?: NanoBananaQuickAction };
 
-export async function requestGeneration(config: AiConfig, prompt: string, options?: RequestOptions, references?: ReferenceImage[]) {
+export async function requestGeneration(config: AiConfig, prompt: string, options?: ImageWorkbenchRequestOptions, references?: ReferenceImage[]) {
     options?.signal?.throwIfAborted();
     const resolved = await resolveToolConfig(config, options?.operationType || "image_generation", options?.tool);
     options?.signal?.throwIfAborted();
@@ -56,7 +58,7 @@ export async function requestGeneration(config: AiConfig, prompt: string, option
     return requestResolvedGeneration(resolved, prompt, options, references);
 }
 
-function requestResolvedGeneration(resolved: Awaited<ReturnType<typeof resolveToolConfig>>, prompt: string, options?: RequestOptions, references?: ReferenceImage[]) {
+function requestResolvedGeneration(resolved: Awaited<ReturnType<typeof resolveToolConfig>>, prompt: string, options?: ImageWorkbenchRequestOptions, references?: ReferenceImage[]) {
     const config = resolved.config;
     options = { ...options, tool: resolved.toolKey };
     const profile = imageModelProfile(resolved.model.modelId, [resolved.model]);
@@ -78,7 +80,7 @@ function requestResolvedGeneration(resolved: Awaited<ReturnType<typeof resolveTo
         count,
         operationType: options?.operationType || "image_generation",
         tool: options?.tool,
-        parameters: { ...imageTaskParameters(config, profile, { referenceCount: references?.length || 0 }), ...imageAgentGenerationParameters(options) },
+        parameters: { ...imageTaskParameters(config, profile, { referenceCount: references?.length || 0 }), ...imageAgentGenerationParameters(options), ...nanoBananaQuickRequest(options?.nanoBananaQuickAction) },
         draft: { ...generationDraftInput({ ...config, ...normalized }, profile.requiresPrompt ? options?.promptInput?.userText ?? prompt : ""), ...(markup ? { markupReferenceIndex: references?.length || 0 } : {}) },
         references: markup ? [...(references || []), markup] : references,
         requestId: options?.requestId,
@@ -89,7 +91,7 @@ function requestResolvedGeneration(resolved: Awaited<ReturnType<typeof resolveTo
     });
 }
 
-export async function requestEdit(config: AiConfig, prompt: string, references: ReferenceImage[], mask?: ReferenceImage, options?: RequestOptions) {
+export async function requestEdit(config: AiConfig, prompt: string, references: ReferenceImage[], mask?: ReferenceImage, options?: ImageWorkbenchRequestOptions) {
     options?.signal?.throwIfAborted();
     if (isQuickImageTool(options?.tool) || options?.quickImageAction) {
         if (mask || references.length !== 1) throw new Error("请只添加一张原图");
@@ -141,7 +143,7 @@ export async function requestEdit(config: AiConfig, prompt: string, references: 
         count,
         operationType: options?.operationType || "inpaint",
         tool: options?.tool,
-        parameters: { ...imageTaskParameters(config, profile, { mask: Boolean(mask), referenceCount: references.length }), ...(transparent ? { background: "transparent", output_format: "png" } : {}), ...imageAgentGenerationParameters(options) },
+        parameters: { ...imageTaskParameters(config, profile, { mask: Boolean(mask), referenceCount: references.length }), ...(transparent ? { background: "transparent", output_format: "png" } : {}), ...imageAgentGenerationParameters(options), ...nanoBananaQuickRequest(options?.nanoBananaQuickAction) },
         draft: { ...generationDraftInput({ ...config, ...normalizeImageModelSettings(config, profile) }, options?.promptInput?.userText ?? prompt), ...(mask ? { maskReferenceIndex: references.length } : {}), ...(markup ? { markupReferenceIndex: references.length } : {}) },
         references: [...references, ...(mask ? [mask] : []), ...(markup ? [markup] : [])],
         requestId: options?.requestId,

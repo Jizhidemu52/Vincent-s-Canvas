@@ -6,8 +6,9 @@ import { GenerationAccountHistory } from "@/components/generation-account-histor
 import { formatBeijingDateTime } from "@/lib/beijing-time";
 import { PromptOptimizeButton } from "@/components/prompt-optimize-button";
 import type { PromptInputData, PromptScene } from "../../../../shared/prompt-contracts";
+import { NANO_BANANA_PARTS_PROMPT, nanoBananaQuickRequest, type NanoBananaQuickAction } from "../../../../shared/nano-banana-image-options";
 import { carryoverRequirementsSchema } from "../../../../shared/design-brief";
-import { ArrowLeft, ArrowRight, BookmarkPlus, BookOpen, CheckSquare, ClipboardPaste, Download, FolderPlus, History, ImagePlus, LoaderCircle, PenLine, Plus, Share2, SlidersHorizontal, Sparkles, Trash2, Upload } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookmarkPlus, BookOpen, CheckSquare, ClipboardPaste, Code2, Download, FolderPlus, History, ImagePlus, Layers, LayoutGrid, LoaderCircle, PenLine, Plus, Share2, SlidersHorizontal, Sparkles, Trash2, Upload } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { handleSubmitShortcut } from "@/lib/submit-shortcut";
 import { App, Button, Checkbox, Dropdown, Empty, Image, Input, Modal, Tag, Tooltip, Typography } from "antd";
@@ -56,7 +57,7 @@ import { imageModelDisplayName } from "@/lib/model-display";
 import { nanoid } from "nanoid";
 import { formatBytes, formatDuration, getDataUrlByteSize, readImageMeta } from "@/lib/image-utils";
 import { completedTaskDurationMs } from "@/lib/completed-task-duration";
-import { requestEdit, requestGeneration } from "@/services/api/image";
+import { imageTaskParameters, requestEdit, requestGeneration } from "@/services/api/image";
 import { deleteStoredImages, resolveImageUrl, uploadImage } from "@/services/image-storage";
 import { uploadUserImage } from "@/services/user-image-upload";
 import { useBusinessConfigStore } from "@/stores/use-business-config-store";
@@ -124,7 +125,8 @@ type GenerationResult = {
     requestId?: string;
 };
 
-type ConfirmedImageResult = { image: GeneratedImage; cacheWarning?: string; storageWarning?: string; savePending?: boolean };
+type ReturnedImage = { id: string; dataUrl: string; durationMs?: number | null; sourceTaskId?: string; prompt?: string; optimized?: boolean; userInput?: PromptInputData };
+type ConfirmedImageResult = { images: GeneratedImage[]; cacheWarning?: string; storageWarning?: string; savePending?: boolean };
 type ImageResultCommit = { stopped: boolean; record: PendingImage; confirmed?: ConfirmedImageResult; promise?: Promise<GeneratedImage> };
 
 type GenerationLog = {
@@ -412,23 +414,44 @@ function ImageGenerationWorkspace({ creativePreset, historyTool }: { creativePre
     const selectedModelProfile = useImageModelProfile(adminModelId);
     // The dedicated entry keeps its input contract even before a model is configured.
     const isBlend = !quickTool && (historyTool === "midjourney-blend" || selectedModelProfile.kind === "midjourney-blend");
-    const requiresPrompt = !isBlend && !quickTool;
-    const actualPromptPreview = requiresPrompt ? compiledPreview ?? (needsCompiledPreview ? undefined : buildDirectImagePrompt(effectiveConfig, prompt, references)) : "";
+    const [selectedQuickAction, setSelectedQuickAction] = useState<NanoBananaQuickAction>();
+    const [requestJson, setRequestJson] = useState("");
+    const nanoQuickActionsEnabled = selectedModelProfile.kind === "resolution-8k" && !creativePreset && !placementToken && !designRequested && ["image", "image-edit"].includes(toolKey);
+    const nanoQuickAction = nanoQuickActionsEnabled ? selectedQuickAction : undefined;
+    useEffect(() => { if (!nanoQuickActionsEnabled) { setSelectedQuickAction(undefined); setRequestJson(""); } }, [nanoQuickActionsEnabled]);
+    useEffect(() => { setSelectedQuickAction(undefined); setRequestJson(""); }, [inputDraftScope]);
+    const extractingParts = nanoQuickAction?.mode === "parts";
+    const variantCount = nanoQuickAction?.mode === "variants" ? nanoQuickAction.count : 1;
+    const resolvedNanoResolution = normalizeImageModelSettings(effectiveConfig, selectedModelProfile).quality;
+    const multiImageDisabled = resolvedNanoResolution.toLowerCase() === "8k";
+    const invalidNanoAction = extractingParts ? references.length !== 1 : variantCount > 1 && multiImageDisabled;
+    const requiresPrompt = !isBlend && !quickTool && !extractingParts;
+    const actualPromptPreview = extractingParts ? buildDirectImagePrompt(effectiveConfig, [NANO_BANANA_PARTS_PROMPT, prompt.trim()].filter(Boolean).join("\n\n"), references)
+        : requiresPrompt ? compiledPreview ?? (needsCompiledPreview ? undefined : buildDirectImagePrompt(effectiveConfig, prompt, references)) : "";
     let previewNegativePrompt = "";
     try { previewNegativePrompt = readImageOptions(effectiveConfig.imageOptions).negative_prompt || ""; } catch { /* Existing submission validation reports invalid image settings. */ }
     const generationCount = quickTool ? 1 : Number(normalizeImageModelSettings(config, selectedModelProfile).count);
+    const showNanoRequestJson = () => {
+        try {
+            const parameters: Record<string, unknown> = { ...imageTaskParameters(effectiveConfig, selectedModelProfile, { referenceCount: references.length }), ...nanoBananaQuickRequest(nanoQuickAction) };
+            const { size, resolution, background, thinking_level, nsfw_check } = parameters;
+            setRequestJson(JSON.stringify({ prompt: actualPromptPreview, size: size || "auto", resolution: String(resolution || "1k").toUpperCase(), background: background || "auto",
+                thinking_level: thinking_level || "medium", n: variantCount, ...(typeof nsfw_check === "boolean" ? { nsfw_check } : {}),
+                ...(references.length ? { references: references.map((reference, index) => ({ image: index + 1, purpose: reference.role || undefined })) } : {}) }, null, 2));
+        } catch (error) { message.warning(displayNotice(error instanceof Error ? error.message : uiText("暂时无法读取发送参数"))); }
+    };
     const quickReferenceError = quickTool ? references.map(reference => quickImageReferenceFileError({ type: reference.type, size: reference.bytes }, historyTool)).find(Boolean) : undefined;
     const referenceValidation = quickTool
         ? { valid: references.length <= 1 && !quickReferenceError, minimum: 1, maximum: 1, supportsReferences: true, message: references.length > 1 ? uiText("请只添加一张原图") : quickReferenceError }
         : validateImageReferences(adminModelId, references, isBlend ? { ...selectedModelProfile, kind: "midjourney-blend" } : selectedModelProfile);
-    const estimatedUsage = estimate({ operationType, toolKey, modelId: adminModelId, quantity: generationCount });
+    const estimatedUsage = estimate({ operationType, toolKey, modelId: adminModelId, quantity: extractingParts ? 3 : variantCount > 1 ? variantCount : generationCount });
     const quotaBlocked = !quickTool && deploymentFeatures.creditsEnabled && Boolean(user && estimatedUsage.configured && user.creditBalance < estimatedUsage.credits);
     const missingReference = !isBlend && toolModeConfig.requiresReference && references.length === 0;
     const invalidBlendReferences = isBlend && (references.length < 2 || references.length > 4);
     const draftReady = configReady && referencesReady && promptReady && (!designRequested || carryoverReady);
     const handoffReady = placementStatus === "ready" && designStatus === "ready";
     usePromptUrlHandoff({ ready: draftReady && handoffReady, prompt, applyPrompt: replacePrompt, applyModel: value => updateConfig("imageModel", value) });
-    const canGenerate = draftReady && handoffReady && pendingReady && !carryoverError && !(quickTool && pendingImages.length) && !((placementToken || designRequested) && isBlend) && !readingReferences && !optimizingPrompt && (quickTool || Boolean(model)) && Boolean(user && user.status === "active") && (!requiresPrompt || Boolean(prompt.trim())) && !quotaBlocked && !missingReference && !invalidBlendReferences && referenceValidation.valid && !garmentNeedsApply && !incompleteCreativePrompt;
+    const canGenerate = draftReady && handoffReady && pendingReady && !carryoverError && !(quickTool && pendingImages.length) && !((placementToken || designRequested) && isBlend) && !readingReferences && !optimizingPrompt && (quickTool || Boolean(model)) && Boolean(user && user.status === "active") && (!requiresPrompt || Boolean(prompt.trim())) && !quotaBlocked && !missingReference && !invalidBlendReferences && !invalidNanoAction && referenceValidation.valid && !garmentNeedsApply && !incompleteCreativePrompt;
 
     const appendReferences = (items: ReferenceImage[], origin: ImageReferenceOrigin) => { inputRevision.current += 1; setReferences((value) => { const next = dedupeImageReferences([...value, ...items.map((item) => createImageReferenceItem(value.length ? { ...item, role: item.role ?? "" } : item, origin))]); return value.length ? next : initializeImageReferenceRoles(next, referenceMode); }); };
     const restoreReferences = (items: ReferenceImage[], origin: ImageReferenceOrigin = "template") => { inputRevision.current += 1; setReferences(initializeImageReferenceRoles(dedupeImageReferences(items.map((item) => createImageReferenceItem(item, origin))), referenceMode)); };
@@ -1010,6 +1033,10 @@ function ImageGenerationWorkspace({ creativePreset, historyTool }: { creativePre
     };
 
     const buildRequestSnapshot = (): ImageRequestSnapshot | null => {
+        if (invalidNanoAction) {
+            message.warning(uiText(extractingParts ? "提取图片部件需要且只接受一张参考图" : "多版出图可选 1K、2K 或 4K"));
+            return null;
+        }
         if (carryoverError) { message.warning(displayNotice(carryoverError)); return null; }
         previewRevision.current += 1;
         setPreviewLoading(false);
@@ -1021,7 +1048,7 @@ function ImageGenerationWorkspace({ creativePreset, historyTool }: { creativePre
             message.warning(displayNotice(garmentNeedsApply ? uiText("服装要求或参考图已改变，请重新套用到提示词") : uiText("请先把提示词中的填写位置替换成你的设计要求")));
             return null;
         }
-        const text = prompt.trim();
+        const text = extractingParts ? [NANO_BANANA_PARTS_PROMPT, prompt.trim()].filter(Boolean).join("\n\n") : prompt.trim();
         if (!text && requiresPrompt) {
             message.error(uiText("请输入生图提示词"));
             return null;
@@ -1044,8 +1071,8 @@ function ImageGenerationWorkspace({ creativePreset, historyTool }: { creativePre
             fields: { ...promptInput?.fields, carryoverRequirements: [...normalizedCarryover] },
         };
         // Upscaling accepts plain instructions, not the image compiler contract.
-        if (operationType === "upscale" || isBlend || quickTool) promptInput = undefined;
-        return { text: quickTool ? "" : text || "Blend reference images", promptInput, config: { ...effectiveConfig, model, count: "1" }, references: [...references] };
+        if (operationType === "upscale" || isBlend || quickTool || nanoQuickAction) promptInput = undefined;
+        return { text: quickTool ? "" : text || "Blend reference images", promptInput, config: { ...effectiveConfig, model, count: "1" }, references: [...references], nanoBananaQuickAction: nanoQuickAction };
     };
 
     const persistPending = async (record: PendingImage) => {
@@ -1064,14 +1091,25 @@ function ImageGenerationWorkspace({ creativePreset, historyTool }: { creativePre
         if (mountedRef.current) setPendingImages(current => current.filter(item => item.id !== record.id));
     };
 
-    const finishImage = async (record: PendingImage, image: { id: string; dataUrl: string; durationMs?: number | null; sourceTaskId?: string; prompt?: string; optimized?: boolean; userInput?: PromptInputData }) => {
+    const finishImages = async (record: PendingImage, images: ReturnedImage[]) => {
+        if (!images.length) throw new Error("原任务尚无可读取结果，请稍后继续查询");
+        const showResults = (confirmed: ConfirmedImageResult) => {
+            if (!mountedRef.current) return;
+            const siblingPrefix = `${record.id}:result:`;
+            setResults(value => value.flatMap(result => {
+                if (result.id.startsWith(siblingPrefix)) return [];
+                if (result.id !== record.id && result.recovery?.id !== record.id) return [result];
+                return confirmed.images.map((image, index) => ({ ...result, id: index === 0 ? record.id : `${siblingPrefix}${index}`, status: "success" as const,
+                    image, recovery: undefined, error: undefined, storageWarning: confirmed.storageWarning, snapshot: record.snapshot }));
+            }));
+        };
         const commitKey = JSON.stringify([record.ownerId, record.tool, record.id]);
         const existing = finishingImages.current.get(commitKey);
         if (existing?.promise && !existing.stopped) {
             const result = await existing.promise;
             if (!existing.stopped && !manuallyStoppedIds.current.has(record.id) && !observationStopRequested.current && useUserStore.getState().user?.id === record.ownerId && existing.confirmed) {
                 if (existing.confirmed.savePending) confirmedImageResults.current.set(record.id, existing.confirmed);
-                if (mountedRef.current) setResults(value => updateImageResultForRecord(value, record, { status: "success", image: result, recovery: undefined, error: undefined, storageWarning: existing.confirmed?.storageWarning, snapshot: record.snapshot }));
+                showResults(existing.confirmed);
             }
             return result;
         }
@@ -1085,30 +1123,35 @@ function ImageGenerationWorkspace({ creativePreset, historyTool }: { creativePre
             assertCurrent();
             let confirmed = confirmedImageResults.current.get(record.id);
             if (!confirmed) {
-                let cached: Pick<GeneratedImage, "dataUrl" | "storageKey" | "width" | "height" | "bytes" | "mimeType">;
                 let cacheWarning: string | undefined;
-                try {
-                    const stored = await uploadImage(image.dataUrl);
-                    cached = { dataUrl: stored.url, storageKey: stored.storageKey, width: stored.width, height: stored.height, bytes: stored.bytes, mimeType: stored.mimeType };
-                } catch (error) {
+                const cachedImages: GeneratedImage[] = [];
+                for (const [index, image] of images.entries()) {
                     assertCurrent();
-                    const meta = await readImageMeta(image.dataUrl);
-                    assertCurrent();
-                    cached = { ...meta, dataUrl: image.dataUrl, bytes: getDataUrlByteSize(image.dataUrl) };
-                    cacheWarning = uiText("图片已生成，但本地图片缓存保存失败：{value1}", { value1: error instanceof Error ? error.message : "浏览器存储不可用" });
+                    let cached: Pick<GeneratedImage, "dataUrl" | "storageKey" | "width" | "height" | "bytes" | "mimeType">;
+                    try {
+                        const stored = await uploadImage(image.dataUrl);
+                        cached = { dataUrl: stored.url, storageKey: stored.storageKey, width: stored.width, height: stored.height, bytes: stored.bytes, mimeType: stored.mimeType };
+                    } catch (error) {
+                        assertCurrent();
+                        const meta = await readImageMeta(image.dataUrl);
+                        assertCurrent();
+                        cached = { ...meta, dataUrl: image.dataUrl, bytes: getDataUrlByteSize(image.dataUrl) };
+                        cacheWarning = uiText("图片已生成，但本地图片缓存保存失败：{value1}", { value1: error instanceof Error ? error.message : "浏览器存储不可用" });
+                    }
+                    cachedImages.push({ ...image, ...cached, ...(images.length > 1 ? { id: `${record.id}:${index}`, imageName: uiText("生成结果 {count}", { count: index + 1 }) } : {}), prompt: image.prompt ?? record.snapshot.text,
+                        durationMs: typeof image.durationMs === "number" && Number.isFinite(image.durationMs) && image.durationMs >= 0 ? image.durationMs : null, ...canvasImageReferenceIdentity(record.snapshot.references[0]) });
                 }
-                const nextImage: GeneratedImage = { ...image, ...cached, prompt: image.prompt ?? record.snapshot.text, durationMs: typeof image.durationMs === "number" && Number.isFinite(image.durationMs) && image.durationMs >= 0 ? image.durationMs : null, ...canvasImageReferenceIdentity(record.snapshot.references[0]) };
-                confirmed = { image: nextImage, cacheWarning, storageWarning: cacheWarning };
+                confirmed = { images: cachedImages, cacheWarning, storageWarning: cacheWarning };
             }
             assertCurrent();
             commit.confirmed = confirmed;
             confirmedImageResults.current.set(record.id, confirmed);
-            const nextImage = confirmed.image;
-            if (mountedRef.current) setResults(value => updateImageResultForRecord(value, record, { status: "success", image: nextImage, recovery: undefined, error: undefined, storageWarning: confirmed.storageWarning, snapshot: record.snapshot }));
+            const nextImage = confirmed.images[0]!;
+            showResults(confirmed);
             // Stable ID makes a crash between saving the result and deleting the
             // in-flight marker idempotent on the next recovery.
             try {
-                await saveLog({ ...buildLog({ prompt: nextImage.prompt ?? record.snapshot.text, model: record.snapshot.config.model, config: record.snapshot.config, references: record.snapshot.references, durationMs: nextImage.durationMs, successCount: 1, failCount: 0, status: "成功", images: [nextImage] }), id: record.id, createdAt: record.createdAt, userInput: nextImage.userInput || record.snapshot.promptInput, optimized: nextImage.optimized }, true, assertCurrent, { tool: record.tool, workspaceId: record.workspaceId || DEFAULT_WORKBENCH_TASK });
+                await saveLog({ ...buildLog({ prompt: nextImage.prompt ?? record.snapshot.text, model: record.snapshot.config.model, config: record.snapshot.config, references: record.snapshot.references, durationMs: nextImage.durationMs, successCount: confirmed.images.length, failCount: 0, status: "成功", images: confirmed.images }), id: record.id, createdAt: record.createdAt, userInput: nextImage.userInput || record.snapshot.promptInput, optimized: nextImage.optimized }, true, assertCurrent, { tool: record.tool, workspaceId: record.workspaceId || DEFAULT_WORKBENCH_TASK });
                 assertCurrent();
                 await removePending(record); assertCurrent();
                 confirmed.savePending = false; confirmed.storageWarning = confirmed.cacheWarning;
@@ -1120,7 +1163,7 @@ function ImageGenerationWorkspace({ creativePreset, historyTool }: { creativePre
                 removedPendingIds.current.delete(record.id);
                 if (mountedRef.current) setPendingImages(current => [...current.filter(item => item.id !== record.id), record]);
             }
-            if (mountedRef.current) setResults(value => updateImageResultForRecord(value, record, { status: "success", image: nextImage, recovery: undefined, error: undefined, storageWarning: confirmed.storageWarning, snapshot: record.snapshot }));
+            showResults(confirmed);
             return nextImage;
         })();
         commit.promise = finish;
@@ -1139,7 +1182,7 @@ function ImageGenerationWorkspace({ creativePreset, historyTool }: { creativePre
             const requestOperationType = snapshotIsBlend || record.tool === "image-generation" ? "image_generation" as const : operationType;
             const requestOptions = {
                 operationType: requestOperationType, tool: record.tool,
-                promptInput: snapshot.promptInput,
+                promptInput: snapshot.promptInput, nanoBananaQuickAction: snapshot.nanoBananaQuickAction,
                 onOptimizing: () => { if (mountedRef.current) setOptimizingPrompt(true); },
                 onOriginalPrompt: () => { if (mountedRef.current) message.info(uiText("已按你的原始描述生成（提示词优化未完成，不影响本次出图）")); },
                 onCompiled: () => { if (mountedRef.current) setOptimizingPrompt(false); },
@@ -1150,9 +1193,7 @@ function ImageGenerationWorkspace({ creativePreset, historyTool }: { creativePre
             const result = requestOperationType === "image_generation"
                 ? await requestGeneration(snapshot.config, snapshot.text, requestOptions, snapshot.references)
                 : await requestEdit(snapshot.config, snapshot.text, snapshot.references, undefined, requestOptions);
-            const image = result[0];
-            if (!image) throw new Error("接口没有返回图片");
-            return await finishImage(record, image);
+            return await finishImages(record, snapshot.nanoBananaQuickAction ? result : result.slice(0, 1));
         } catch (error) {
             if (mountedRef.current) setOptimizingPrompt(false);
             const taskId = error instanceof QueuedTaskFailedError || error instanceof QueuedTaskPausedError || error instanceof QueuedTaskSubmissionUncertainError ? error.taskId || record.taskId : record.taskId;
@@ -1190,7 +1231,7 @@ function ImageGenerationWorkspace({ creativePreset, historyTool }: { creativePre
                     manuallyStoppedIds.current.delete(record.id);
                     record = { ...record, stopped: false };
                     const confirmed = confirmedImageResults.current.get(record.id);
-                    if (confirmed) { await finishImage(record, confirmed.image); return; }
+                    if (confirmed) { await finishImages(record, confirmed.images); return; }
                     let task = await findPendingImageTask(record, { byId: id => getQueuedTask(id, controller.signal), byRequest: id => getQueuedTaskByRequestId(id, controller.signal) });
                     if (useUserStore.getState().user?.id !== record.ownerId) throw new Error("员工会话已变化");
                     record = { ...record, taskId: task.id };
@@ -1203,8 +1244,8 @@ function ImageGenerationWorkspace({ creativePreset, historyTool }: { creativePre
                     }
                     const [completed] = ["success", "failed", "cancelled"].includes(task.status) ? [task] : await waitForTasks([task.id], controller.signal, undefined, true);
                     if (!completed || completed.status !== "success") throw new QueuedTaskFailedError(completed || task);
-                    if (!completed.resultUrls[0]) throw new Error("原任务尚无可读取结果，请稍后继续查询");
-                    await finishImage(record, { id: record.id, dataUrl: completed.resultUrls[0], durationMs: completedTaskDurationMs(completed), sourceTaskId: completed.id, prompt: completed.prompt, optimized: completed.optimized, userInput: completed.userInput });
+                    const urls = record.snapshot.nanoBananaQuickAction ? completed.resultUrls : completed.resultUrls.slice(0, 1);
+                    await finishImages(record, urls.map(dataUrl => ({ id: record.id, dataUrl, durationMs: completedTaskDurationMs(completed), sourceTaskId: completed.id, prompt: completed.prompt, optimized: completed.optimized, userInput: completed.userInput })));
                 } catch (error) {
                     const terminal = error instanceof QueuedTaskFailedError;
                     const diagnostic = terminal ? generationErrorDiagnostic(error) : record.diagnostic || generationErrorDiagnostic(error);
@@ -1255,14 +1296,14 @@ function ImageGenerationWorkspace({ creativePreset, historyTool }: { creativePre
         try {
             assertCurrent();
             const confirmed = confirmedImageResults.current.get(record.id);
-            if (confirmed) { await finishImage(record, confirmed.image); return; }
+            if (confirmed) { await finishImages(record, confirmed.images); return; }
             const querySignal = AbortSignal.any([signal, AbortSignal.timeout(10_000)]);
             const task = await findPendingImageTask(record, { byId: id => getQueuedTask(id, querySignal), byRequest: id => getQueuedTaskByRequestId(id, querySignal) });
             assertCurrent();
             record = { ...record, taskId: task.id };
             if (task.status === "success") {
-                if (!task.resultUrls[0]) throw new Error("原任务已完成但没有可用图片，结果待核查，请联系管理员。");
-                await finishImage(record, { id: record.id, dataUrl: task.resultUrls[0], durationMs: completedTaskDurationMs(task), sourceTaskId: task.id, prompt: task.prompt, optimized: task.optimized, userInput: task.userInput });
+                const urls = record.snapshot.nanoBananaQuickAction ? task.resultUrls : task.resultUrls.slice(0, 1);
+                await finishImages(record, urls.map(dataUrl => ({ id: record.id, dataUrl, durationMs: completedTaskDurationMs(task), sourceTaskId: task.id, prompt: task.prompt, optimized: task.optimized, userInput: task.userInput })));
                 return;
             }
             if (classifyTaskRecovery(task) === "terminal") {
@@ -1393,7 +1434,7 @@ function ImageGenerationWorkspace({ creativePreset, historyTool }: { creativePre
                         </div> : null}
                         <fieldset disabled={!draftReady || !handoffReady} className="mt-6 min-w-0 space-y-5 border-0 p-0">
                             {initialGarmentScenario ? <GarmentRecipePanel key={garmentScope} references={references} disabled={running || !requiresPrompt} initialScenario={initialGarmentScenario} onApply={applyGarmentRecipe} onDraftChange={handleGarmentDraftChange} /> : null}
-                            {requiresPrompt ? <div>
+                            {requiresPrompt || extractingParts ? <div>
                                 <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
                                     <span className="text-base font-semibold">{uiText("提示词")}</span>
                                     <div className="flex flex-wrap gap-2">
@@ -1403,7 +1444,7 @@ function ImageGenerationWorkspace({ creativePreset, historyTool }: { creativePre
                                             {uiText("查看我的素材")}</Button>
                                     </div>
                                 </div>
-                                <Input.TextArea aria-label={uiText("图像提示词")} showCount value={prompt} onPaste={event => { const files = pastedImageFiles(event.clipboardData); if (files.length) { event.preventDefault(); void addReferences(files); } }} onChange={(event) => { inputRevision.current += 1; setPrompt(event.target.value); }} onKeyDown={(event) => handleSubmitShortcut(event, canGenerate && !running, () => void generate())} rows={4} disabled={!requiresPrompt} placeholder={requiresPrompt ? uiText(toolModeConfig.placeholder) : uiText("这个模型直接合成参考图，不需要填写文字")} />
+                                <Input.TextArea aria-label={uiText("图像提示词")} showCount value={prompt} onPaste={event => { const files = pastedImageFiles(event.clipboardData); if (files.length) { event.preventDefault(); void addReferences(files); } }} onChange={(event) => { inputRevision.current += 1; setPrompt(event.target.value); }} onKeyDown={(event) => handleSubmitShortcut(event, canGenerate && !running, () => void generate())} rows={4} placeholder={extractingParts ? uiText("可补充要提取哪个物体或图案") : uiText(toolModeConfig.placeholder)} />
                                 <DisplayTranslationPreview text={prompt} />
                             </div> : !quickTool ? <p className="rounded-lg bg-muted/50 p-3 text-sm text-muted-foreground">{uiText("请选择 2–4 张参考图。此模型不会提交提示词；生成结果取决于图片内容及下方融合参数。")}</p> : null}
 
@@ -1424,6 +1465,22 @@ function ImageGenerationWorkspace({ creativePreset, historyTool }: { creativePre
                                 onRequestAssets={() => setReferenceAssetPickerOpen(true)}
                                 onRequestClipboard={() => void addReferencesFromClipboard()}
                             />
+                            {nanoQuickActionsEnabled ? <div className="space-y-2" aria-label={uiText("图片快捷操作")}>
+                                <div className="grid grid-cols-1 gap-2 min-[390px]:grid-cols-3">
+                                    {[{ key: "variants", icon: LayoutGrid, label: "多版出图" }, { key: "parts", icon: Layers, label: "提取图片部件" }, { key: "json", icon: Code2, label: "查看发送参数" }].map(({ key, icon: Icon, label }) => <button key={key} type="button" aria-pressed={key === "json" ? undefined : nanoQuickAction?.mode === key}
+                                        className="flex min-h-12 items-center justify-center gap-2 rounded-lg border border-border px-2 py-2 text-sm font-medium leading-tight transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-primary aria-pressed:bg-muted disabled:opacity-50"
+                                        disabled={key !== "json" && (running || !handoffReady || (key === "variants" && multiImageDisabled && variantCount === 1))}
+                                        onClick={() => key === "json" ? showNanoRequestJson() : setSelectedQuickAction(current => current?.mode === key ? undefined : key === "variants" ? { mode: "variants", count: 4 } : { mode: "parts" })}>
+                                        <Icon className="size-4 shrink-0" aria-hidden /><span>{uiText(label)}</span>
+                                    </button>)}
+                                </div>
+                                {nanoQuickAction?.mode === "variants" ? <div className="flex flex-wrap items-center gap-2 text-xs" role="group" aria-label={uiText("生成张数")}>
+                                    {([2, 3, 4] as const).map(count => <button type="button" key={count} disabled={running} aria-pressed={variantCount === count} onClick={() => setSelectedQuickAction({ mode: "variants", count })}
+                                        className="rounded border border-border px-2 py-1 aria-pressed:border-primary aria-pressed:bg-muted">{uiText("{count} 张", { count })}</button>)}
+                                </div> : null}
+                                {extractingParts ? <p className="text-xs text-muted-foreground">{uiText("使用一张参考图，按 1K 生成背景和透明 PNG 部件，可分别下载。")}</p> : null}
+                                {multiImageDisabled ? <p className="text-xs text-muted-foreground">{uiText("8K 每次生成 1 张。多版出图可选 1K、2K 或 4K。")}</p> : null}
+                            </div> : null}
                             {!quickTool && <MobileOptions label="模型与出图设置">
                             {!quickTool ? <ImagePrimarySettings config={effectiveConfig} profile={selectedModelProfile} referenceCount={references.length} onConfigChange={updateInputConfig}
                                 modelControl={<ModelPicker toolKey={toolKey} config={effectiveConfig} value={model} capability="image" modelsSource="server" fullWidth disabled={!handoffReady}
@@ -1446,7 +1503,7 @@ function ImageGenerationWorkspace({ creativePreset, historyTool }: { creativePre
                         <div ref={submitToolbarRef} className="generation-submit shrink-0 pt-4">
                             {!quickTool && <div className="mb-2 flex items-center justify-between rounded-lg border border-border bg-muted/50 px-3 py-2 text-sm">
                                 <span className="min-w-0 flex-1 truncate text-muted-foreground">
-                                    {display(canvasModelPresentation(imageModelDisplayName(modelOptionLabel(effectiveConfig, model), businessModels, user?.role)).name)} · {imageReferenceSizeIsAutomatic(selectedModelProfile, references.length) ? uiText(selectedModelProfile.mai27 ? "模型决定尺寸 · PNG" : "模型决定尺寸 · 约 100 万像素") : <>{imageSizeLabel(effectiveConfig.size)} · {imageQualityLabel(effectiveConfig.quality)}</>}
+                                    {display(canvasModelPresentation(imageModelDisplayName(modelOptionLabel(effectiveConfig, model), businessModels, user?.role)).name)} · {extractingParts ? uiText("1K · 透明 PNG 部件") : imageReferenceSizeIsAutomatic(selectedModelProfile, references.length) ? uiText(selectedModelProfile.mai27 ? "模型决定尺寸 · PNG" : "模型决定尺寸 · 约 100 万像素") : <>{imageSizeLabel(effectiveConfig.size)} · {imageQualityLabel(nanoQuickActionsEnabled ? resolvedNanoResolution : effectiveConfig.quality)}</>}
                                 </span>
                                 <Button className="shrink-0" size="small" type="text" disabled={!handoffReady} icon={<SlidersHorizontal className="size-4" />} onClick={() => setSettingsOpen(true)}>
                                     {uiText("切换生成图片模型")}</Button>
@@ -1476,7 +1533,7 @@ function ImageGenerationWorkspace({ creativePreset, historyTool }: { creativePre
 
                             {/* Keep the primary action bottom-most so a second pointer click cannot hit a newly inserted action. */}
                             <Button type="primary" size="large" block icon={<Sparkles className="size-4" />} loading={running} disabled={!canGenerate || running} onClick={() => void generate()}>
-                                {optimizingPrompt ? uiText("正在优化提示词…") : running ? uiText("正在生成，请稍候…") : uiText(toolModeConfig.button)}
+                                {optimizingPrompt ? uiText("正在优化提示词…") : running ? uiText("正在生成，请稍候…") : extractingParts ? uiText("提取图片部件") : variantCount > 1 ? uiText("生成 {count} 张", { count: variantCount }) : uiText(toolModeConfig.button)}
                             </Button>
                         </div>
                     </div>
@@ -1550,6 +1607,10 @@ function ImageGenerationWorkspace({ creativePreset, historyTool }: { creativePre
                 uploadContextKey={JSON.stringify([historyTool, inputDraftScope, referenceScope, references.map(reference => [reference.id, reference.storageKey || reference.dataUrl])])}
                 updateConfig={updateInputConfig} openConfigDialog={openConfigDialog} />
             <PromptSelectDialog open={promptDialogOpen} onOpenChange={setPromptDialogOpen} onSelect={reusePrompt} />
+            <Modal title={uiText("发送参数 JSON")} open={Boolean(requestJson)} footer={null} onCancel={() => setRequestJson("")}>
+                <p className="mb-2 text-sm text-muted-foreground">{uiText("可核对当前参数和参考图用途。参考图文件和临时地址已隐藏。")}</p>
+                <pre aria-label={uiText("发送参数 JSON")} className="max-h-[60vh] overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted p-3 text-xs">{requestJson}</pre>
+            </Modal>
             <AssetPickerModal open={assetPickerOpen} defaultTab="my-assets" onInsert={insertPickedAsset} onClose={() => setAssetPickerOpen(false)} />
             <AssetPickerModal
                 open={referenceAssetPickerOpen}

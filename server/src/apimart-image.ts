@@ -202,12 +202,14 @@ function buildNanoBananaImageRequest(input: ApiMartImageInput, kind: typeof NANO
   }
   const size = enumParameter(typeof parameters.size === "string" ? parameters.size.toLowerCase().replace("x", ":") : parameters.size, nano3 ? NANO_BANANA_3_RATIOS : NANO_BANANA_PRO_RATIOS, "size", "auto");
   const resolution = enumParameter(typeof parameters.resolution === "string" ? parameters.resolution.toLowerCase() : parameters.resolution, nano3 ? NANO_BANANA_3_RESOLUTIONS : NANO_BANANA_PRO_RESOLUTIONS, "resolution", "1k");
+  const count = nano3 && parameters.nanoBananaAction === "variants" ? parameters.nanoBananaCount : 1;
+  if (typeof count !== "number" || !Number.isInteger(count) || count < 1 || count > 4 || (resolution === "8k" && count !== 1)) throw new Error("多版出图仅支持 1K、2K、4K，可选 2–4 张");
   if (!nano3 && ((parameters.background !== undefined && parameters.background !== "auto") || parameters.thinking_level !== undefined)) throw new Error("Nano Banana Pro 不支持指定背景或思考程度");
   if (parameters.nsfw_check !== undefined && typeof parameters.nsfw_check !== "boolean") throw new Error("nsfw_check 必须为布尔值");
   return {
     path: "/images/generations",
     payload: {
-      model: kind, prompt: input.prompt, n: 1, size, resolution: resolution.toUpperCase(),
+      model: kind, prompt: input.prompt, n: count, size, resolution: resolution.toUpperCase(),
       ...(nano3 ? {
         background: enumParameter(parameters.background, ["auto", "transparent", "opaque"], "background", "auto"),
         thinking_level: enumParameter(parameters.thinking_level, NANO_BANANA_3_THINKING, "thinking_level", "medium"),

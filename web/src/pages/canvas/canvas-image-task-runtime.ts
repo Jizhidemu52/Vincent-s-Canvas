@@ -1,6 +1,8 @@
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { flushSync } from "react-dom";
 import { observeCanvasImageTask, type CanvasImageTaskBinding } from "@/lib/canvas/canvas-image-task-recovery";
+import { placeCanvasImageOutputs } from "@/lib/canvas/canvas-image-output-placement";
+import type { NanoBananaQuickAction } from "../../../../shared/nano-banana-image-options";
 import { fitNodeSize } from "@/lib/canvas/canvas-node-size";
 import { getQueuedTask, getQueuedTaskByRequestId, recoverQueuedTask, QueuedTaskFailedError, imageTaskPrompts } from "@/services/api/generation-tasks";
 import { restoreCanvasMaskResult } from "@/lib/canvas/canvas-mask-adaptation";
@@ -40,12 +42,13 @@ export default function createCanvasImageTaskRuntime({ nodes, setNodes, saveQueu
         return inScope() && binding.ownerId === ownerId && binding.projectId === scope.projectId
             && Boolean(node) && (!requireBinding || node?.metadata?.imageTask?.requestId === binding.requestId);
     };
-    const patch = async (nodeId: string, binding: CanvasImageTaskBinding, metadata: Partial<CanvasNodeMetadata>, requireBinding = true) => {
+    const patch = async (nodeId: string, binding: CanvasImageTaskBinding, metadata: Partial<CanvasNodeMetadata>, requireBinding = true, extraResults: CanvasNodeMetadata[] = []) => {
         await waitForWriteAccess();
         if (!current(nodeId, binding, requireBinding)) throw new DOMException("画布或任务已变化", "AbortError");
+        const addedIds = new Set<string>();
         flushSync(() => setNodes(previous => {
             const target = previous.find(node => node.id === nodeId);
-            return previous.map(node => {
+            const updated = previous.map(node => {
                 const primary = metadata.status === "success" && target?.metadata?.batchRootId === node.id
                     && node.metadata?.isBatchRoot && !node.metadata.imageTask && (!node.metadata.primaryImageId || node.metadata.primaryImageId === nodeId);
                 if (node.id !== nodeId && !primary) return node;
@@ -56,6 +59,20 @@ export default function createCanvasImageTaskRuntime({ nodes, setNodes, saveQueu
                     metadata: { ...node.metadata, ...metadata, ...(node.metadata?.generationRecord ? { generationRecord: compiledCanvasGenerationRecord(node.metadata.generationRecord, metadata.prompt, metadata.submittedPrompt) } : {}), ...(primary ? { primaryImageId: nodeId } : {}) },
                 };
             });
+            const anchor = updated.find(node => node.id === nodeId);
+            if (anchor) for (const [index, extra] of extraResults.entries()) {
+                const id = `${anchor.id}-result-${index + 2}`;
+                if (updated.some(node => node.id === id)) continue;
+                const size = fitNodeSize(extra.naturalWidth ?? anchor.width, extra.naturalHeight ?? anchor.height, target!.width, target!.height);
+                const position = placeCanvasImageOutputs(updated, [anchor], size, anchor.position);
+                const record = anchor.metadata?.generationRecord;
+                updated.push({
+                    ...anchor, ...size, id, position, title: `${anchor.title} · ${index + 2}`,
+                    metadata: { ...anchor.metadata, ...extra, ...(record ? { generationRecord: { ...record, id: `${record.id}:${index + 2}` } } : {}) },
+                });
+                addedIds.add(id);
+            }
+            return updated;
         }));
         // Flush the editor before the store so an older debounce cannot overwrite the binding.
         flushPendingSave();
@@ -66,7 +83,7 @@ export default function createCanvasImageTaskRuntime({ nodes, setNodes, saveQueu
             const node = nodes.current.find(item => item.id === nodeId);
             if ("imageTask" in metadata && metadata.imageTask === undefined && current(nodeId, binding, false)
                 && !node?.metadata?.imageTask && node?.metadata?.sourceTaskId === metadata.sourceTaskId) {
-                flushSync(() => setNodes(previous => previous.map(item => {
+                flushSync(() => setNodes(previous => previous.filter(item => !addedIds.has(item.id)).map(item => {
                     const rolledBackCover = node?.metadata?.batchRootId === item.id && item.metadata?.primaryImageId === nodeId
                         && item.metadata.sourceTaskId === metadata.sourceTaskId;
                     if (item.id !== nodeId && !rolledBackCover) return item;
@@ -84,10 +101,32 @@ export default function createCanvasImageTaskRuntime({ nodes, setNodes, saveQueu
         if (!current(nodeId, binding, metadata.imageTask === undefined && "imageTask" in metadata ? false : true)) throw new DOMException("画布或任务已变化", "AbortError");
     };
 
+    const storeResults = async (nodeId: string, binding: CanvasImageTaskBinding, urls: string[], metadata: Partial<CanvasNodeMetadata>) => {
+        const outputs = [];
+        for (const url of urls) {
+            await waitForWriteAccess();
+            if (!current(nodeId, binding)) throw new DOMException("画布或任务已变化", "AbortError");
+            const uploaded = await uploadImage(url);
+            outputs.push({
+                uploaded,
+                metadata: {
+                    ...metadata, imageTask: undefined, status: "success" as const, errorDetails: undefined, optimizingPrompt: false,
+                    content: uploaded.url, storageKey: uploaded.storageKey, naturalWidth: uploaded.width, naturalHeight: uploaded.height,
+                    bytes: uploaded.bytes, mimeType: uploaded.mimeType,
+                    ...(uploaded.originalFileName ? { originalFileName: uploaded.originalFileName, imageName: uploaded.originalFileName.replace(/\.[^.]+$/, ""), imageVersion: 1 } : {}),
+                },
+            });
+        }
+        const [first, ...extra] = outputs;
+        if (!first) throw new Error("原图片任务已完成，但结果暂不可用；再次点击仅查询原任务。");
+        await patch(nodeId, binding, first.metadata, true, extra.map(item => item.metadata));
+        return outputs;
+    };
+
     const runtime = {
-        createOptions(nodeId: string, controller: AbortController, requestId: string, onSubmitted?: () => void, toolKey?: ToolKey) {
+        createOptions(nodeId: string, controller: AbortController, requestId: string, onSubmitted?: () => void, toolKey?: ToolKey, nanoBananaQuickAction?: NanoBananaQuickAction) {
             if (!ownerId) throw new Error("当前账号不可用");
-            const binding: CanvasImageTaskBinding = { ownerId, projectId: scope.projectId, requestId: `${requestId}:0`, resultIndex: 0 };
+            const binding: CanvasImageTaskBinding = { ownerId, projectId: scope.projectId, requestId: `${requestId}:0`, resultIndex: 0, ...(nanoBananaQuickAction ? { allResults: true as const } : {}) };
             let prepared = false;
             const assertCurrent = () => {
                 controller.signal.throwIfAborted();
@@ -104,17 +143,25 @@ export default function createCanvasImageTaskRuntime({ nodes, setNodes, saveQueu
                     assertCurrent();
                     if (!mask && imageModelProfile(config.model || config.imageModel).kind === "midjourney-blend") { edit = false; prompt = ""; }
                     config = { ...config, count: "1", canvasImageCount: "1" };
-                    const requestOptions = { ...options, exactPrompt, promptInput: exactPrompt ? undefined : promptInput?.compilationId ? promptInput : promptInput ? { ...promptInput, userText: prompt, fields: { ...promptInput.fields, ...(promptInput.scene === "workflow-step" || Object.hasOwn(promptInput.fields || {}, "instruction") ? { instruction: prompt } : {}) }, hasMask: Boolean(mask) } : undefined, onOptimizing: () => { if (current(nodeId, binding, prepared)) setNodes(previous => previous.map(node => node.id === nodeId ? { ...node, metadata: { ...node.metadata, optimizingPrompt: true } } : node)); }, onCompiled: (finalPrompt: string, optimized: boolean, submittedPrompt?: string) => { if (current(nodeId, binding, prepared)) setNodes(previous => previous.map(node => node.id === nodeId ? { ...node, metadata: { ...node.metadata, prompt: finalPrompt, submittedPrompt, generationRecord: compiledCanvasGenerationRecord(node.metadata?.generationRecord, finalPrompt, submittedPrompt), optimized, optimizingPrompt: false } } : node)); }, tool: toolKey || (edit ? "canvas-edit" : "canvas-image") };
+                    const requestOptions = { ...options, nanoBananaQuickAction, exactPrompt, promptInput: exactPrompt ? undefined : promptInput?.compilationId ? promptInput : promptInput ? { ...promptInput, userText: prompt, fields: { ...promptInput.fields, ...(promptInput.scene === "workflow-step" || Object.hasOwn(promptInput.fields || {}, "instruction") ? { instruction: prompt } : {}) }, hasMask: Boolean(mask) } : undefined, onOptimizing: () => { if (current(nodeId, binding, prepared)) setNodes(previous => previous.map(node => node.id === nodeId ? { ...node, metadata: { ...node.metadata, optimizingPrompt: true } } : node)); }, onCompiled: (finalPrompt: string, optimized: boolean, submittedPrompt?: string) => { if (current(nodeId, binding, prepared)) setNodes(previous => previous.map(node => node.id === nodeId ? { ...node, metadata: { ...node.metadata, prompt: finalPrompt, submittedPrompt, generationRecord: compiledCanvasGenerationRecord(node.metadata?.generationRecord, finalPrompt, submittedPrompt), optimized, optimizingPrompt: false } } : node)); }, tool: toolKey || (edit ? "canvas-edit" : "canvas-image") };
                     return options.receiveResult(edit
                         ? requestEdit(config, prompt, references || [], mask, requestOptions)
                         : requestGeneration(config, prompt, requestOptions, references));
                 },
                 async receiveResult<T extends { dataUrl: string; sourceTaskId?: string; prompt?: string; submittedPrompt?: string; optimized?: boolean; userInput?: import("../../../../shared/prompt-contracts").PromptInputData }>(request: Promise<T[]>) {
                     try {
-                        const image = (await request)[0];
+                        const images = await request;
+                        const image = images[0];
                         await waitForWriteAccess();
                         assertCurrent();
                         if (!image) throw new Error("接口没有返回图片");
+                        if (binding.allResults) {
+                            const results = await storeResults(nodeId, binding, images.map(item => item.dataUrl), {
+                                sourceTaskId: image.sourceTaskId ?? nodes.current.find(node => node.id === nodeId)?.metadata?.imageTask?.taskId,
+                                ...(image.prompt !== undefined ? { prompt: image.prompt, submittedPrompt: image.submittedPrompt, optimized: image.optimized, userInput: image.userInput } : {}),
+                            });
+                            return { image, ...results[0]!, additionalUploads: results.slice(1).map(item => item.uploaded) };
+                        }
                         const target = nodes.current.find(node => node.id === nodeId)!;
                         const uploaded = await uploadImage(await restoreCanvasMaskResult(target, image.dataUrl));
                         await waitForWriteAccess();
@@ -127,7 +174,7 @@ export default function createCanvasImageTaskRuntime({ nodes, setNodes, saveQueu
                             naturalWidth: uploaded.width, naturalHeight: uploaded.height, bytes: uploaded.bytes, mimeType: uploaded.mimeType,
                             ...(uploaded.originalFileName ? { originalFileName: uploaded.originalFileName, imageName: uploaded.originalFileName.replace(/\.[^.]+$/, ""), imageVersion: 1 } : {}),
                         };
-                        return { image, uploaded, metadata };
+                        return { image, uploaded, metadata, additionalUploads: undefined };
                     } catch (error) {
                         await waitForWriteAccess();
                         assertCurrent();
@@ -248,6 +295,15 @@ export default function createCanvasImageTaskRuntime({ nodes, setNodes, saveQueu
                         status: binding.tryoutSwap?"success":"error", ...(binding.tryoutSwap?{}:{sourceTaskId:task.id}),
                         errorDetails: postprocess ? imageResultProcessingFailureMessage : task.failureReason || (terminal ? "原图片任务已失败或取消" : "原图片任务已暂停，提交状态待核查，请勿重复生成。"),
                         ...(postprocess ? { imageTask: { ...binding, taskId: task.id, postprocessFailed: true } } : terminal ? { imageTask: undefined } : {}),
+                    });
+                    return;
+                }
+                if (binding.allResults) {
+                    await storeResults(nodeId, binding, task.resultUrls, {
+                        sourceTaskId: task.id,
+                        ...(task.prompt !== undefined ? imageTaskPrompts(task) : {}),
+                        ...(task.optimized !== undefined ? { optimized: task.optimized } : {}),
+                        ...(task.userInput !== undefined ? { userInput: task.userInput } : {}),
                     });
                     return;
                 }

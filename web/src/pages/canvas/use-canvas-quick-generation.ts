@@ -1,3 +1,4 @@
+import { NANO_BANANA_PARTS_PROMPT, type NanoBananaQuickAction } from "../../../../shared/nano-banana-image-options";
 import { displayNotice } from "@/hooks/use-display-text";
 import { uiText } from "@/lib/i18n";
 import { NODE_DEFAULT_SIZE } from "@/constant/canvas";
@@ -270,7 +271,7 @@ export function useCanvasQuickGeneration({ projectId, projectLoaded, nodesRef, c
         void addQuickReferenceFiles(files);
     }, [addQuickReferenceFiles]);
 
-    const runQuickCanvasGeneration = useCallback(async (dock?:CanvasDockInput) => {
+    const runQuickCanvasGeneration = useCallback(async (dock?:CanvasDockInput, action?: NanoBananaQuickAction) => {
         if (quickSubmissionRef.current || referenceRead.current) return;
         if (!isObservationCurrent()) return;
         const account = useUserStore.getState();
@@ -291,15 +292,25 @@ export function useCanvasQuickGeneration({ projectId, projectLoaded, nodesRef, c
         const modelId = modelOptionName(model);
         const profile = imageModelProfile(model);
         if(dock&&model!==dock.model){message.warning(uiText("模型配置已变化，请核对后再生成。"));return;}
-        const prompt = profile.requiresPrompt ? (dock?.prompt??quickGeneratePromptRef.current).trim() : "";
-        const count = dock?1:getGenerationCount(String(quickGenerateCount));
+        const inputPrompt = profile.requiresPrompt ? (dock?.prompt ?? quickGeneratePromptRef.current).trim() : "";
+        const nanoAction = profile.kind === "resolution-8k" ? action : undefined;
+        if (action && !nanoAction) {
+            message.warning(uiText("模型配置已变化，请核对后再生成。"));
+            return;
+        }
+        if (nanoAction?.mode === "parts" && references.length !== 1) {
+            message.warning(uiText("提取图片部件需要且只接受一张参考图"));
+            return;
+        }
+        const prompt = nanoAction?.mode === "parts" ? [NANO_BANANA_PARTS_PROMPT, inputPrompt].filter(Boolean).join("\n\n") : inputPrompt;
+        const count = dock || nanoAction ? 1 : getGenerationCount(String(quickGenerateCount));
         const settings = normalizeImageModelSettings({ size: dock?.size??quickGenerateSize, quality: dock?.quality??quickGenerateQuality, count: String(count) }, profile);
         // Select the compilation before any async preparation. Later edits or
         // optimization results belong to the next run, never this batch.
-        const optimized = dock?undefined:quickOptimizedDraft.current;
+        const optimized = dock || nanoAction ? undefined : quickOptimizedDraft.current;
         const sameReferences = optimized?.references.length === references.length && optimized.references.every((image, index) => {
             const reference = references[index];
-            return reference && image.id === reference.id && image.dataUrl === reference.dataUrl && image.url === reference.url
+            return reference && image.id === reference.id && image.role === reference.role && image.dataUrl === reference.dataUrl && image.url === reference.url
                 && image.storageKey === reference.storageKey && image.sourceAssetId === reference.sourceAssetId;
         });
         const promptInput = optimized?.prompt === prompt && optimized.model === model && optimized.scope === referenceScope
@@ -312,11 +323,17 @@ export function useCanvasQuickGeneration({ projectId, projectLoaded, nodesRef, c
             model,
             imageModel: model,
             ...settings,
+            ...(nanoAction?.mode === "parts" ? { size: "1:1", quality: "1k" } : {}),
             imageOptions: dock?.imageOptions??quickGenerateImageOptions,
             count: "1",
             canvasImageCount: "1",
         };
-        const usage = estimateUsage({ operationType, toolKey, modelId, quantity: count });
+        if (nanoAction?.mode === "variants" && settings.quality === "8k") {
+            message.warning(uiText("8K 每次生成 1 张。多版出图可选 1K、2K 或 4K。"));
+            return;
+        }
+        const quantity = nanoAction?.mode === "variants" ? nanoAction.count : nanoAction?.mode === "parts" ? 3 : count;
+        const usage = estimateUsage({ operationType, toolKey, modelId, quantity });
 
         if (!prompt && profile.requiresPrompt) {
             message.error(uiText("请输入生图提示词"));
@@ -357,7 +374,7 @@ export function useCanvasQuickGeneration({ projectId, projectLoaded, nodesRef, c
         const placeholders: CanvasNodeData[] = targetIds.map((id, index) => ({
             id,
             type: CanvasNodeType.Image,
-            title: prompt.slice(0, 32) || "画布生图",
+            title: nanoAction?.mode === "parts" ? "图片部件" : prompt.slice(0, 32) || "画布生图",
             position: {
                 x: startX + (index % columns) * (nodeSize.width + gap),
                 y: startY + Math.floor(index / columns) * (nodeSize.height + gap),
@@ -401,11 +418,11 @@ export function useCanvasQuickGeneration({ projectId, projectLoaded, nodesRef, c
         await Promise.all(
             targetIds.map(async (targetId, index) => {
                 try {
-                    const options = await createOptions(targetId, controller, () => finishSubmission(targetId), toolKey);
-                    const { metadata, uploaded } = await options.generate(generationConfig, prompt, references, undefined, operationType === "inpaint", promptInput);
+                    const options = await createOptions(targetId, controller, () => finishSubmission(targetId), toolKey, nanoAction);
+                    const { metadata, uploaded, additionalUploads } = await options.generate(generationConfig, prompt, references, undefined, operationType === "inpaint", promptInput);
                     if (!await waitForWriteAccess()) return;
                     const resultSize = fitNodeSize(uploaded.width, uploaded.height, nodeSize.width, nodeSize.height);
-                    setNodes((current) =>
+                    if (!nanoAction) setNodes((current) =>
                         current.map((node) =>
                             node.id === targetId
                                 ? {
@@ -425,13 +442,13 @@ export function useCanvasQuickGeneration({ projectId, projectLoaded, nodesRef, c
                                 : node,
                         ),
                     );
-                    addAsset({
+                    for (const [outputIndex, output] of [uploaded, ...(additionalUploads ?? [])].entries()) addAsset({
                         kind: "image",
-                        title: count > 1 ? `${prompt.slice(0, 24) || "画布生图"} ${index + 1}` : prompt.slice(0, 28) || "画布生图",
-                        coverUrl: uploaded.url,
+                        title: nanoAction?.mode === "parts" ? `图片部件 ${outputIndex + 1}` : count > 1 || nanoAction ? `${inputPrompt.slice(0, 24) || "画布生图"} ${nanoAction ? outputIndex + 1 : index + 1}` : inputPrompt.slice(0, 28) || "画布生图",
+                        coverUrl: output.url,
                         tags: ["无线画布", references.length ? "参考图编辑" : "画布生图"],
                         source: "无线画布-画布生图",
-                        data: { dataUrl: uploaded.url, storageKey: uploaded.storageKey, width: uploaded.width, height: uploaded.height, bytes: uploaded.bytes, mimeType: uploaded.mimeType },
+                        data: { dataUrl: output.url, storageKey: output.storageKey, width: output.width, height: output.height, bytes: output.bytes, mimeType: output.mimeType },
                         metadata: {
                             source: "canvas",
                             module: "画布生图",
@@ -440,14 +457,14 @@ export function useCanvasQuickGeneration({ projectId, projectLoaded, nodesRef, c
                             model,
                             modelId,
                             projectId,
-                            nodeId: targetId,
+                            nodeId: outputIndex ? `${targetId}-result-${outputIndex + 1}` : targetId,
                             size: generationConfig.size,
                             referenceUrls: sourceUrls,
                             toolMode,
                             recreatePath: `/image${references.length ? "?tool=image-edit&" : "?"}prompt=${encodeURIComponent(prompt)}&model=${encodeURIComponent(model)}`,
                         },
                     });
-                    successCount += 1;
+                    successCount += 1 + (additionalUploads?.length ?? 0);
                 } catch (error) {
                     const reason = error instanceof Error ? error.message : "画布生图失败";
                     if (await waitForWriteAccess() && !isGenerationCanceled(error)) {

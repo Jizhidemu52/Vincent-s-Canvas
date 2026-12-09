@@ -230,6 +230,18 @@ export async function prepareTaskEnqueue(
   const execution = input.toolConfiguration ?? await resolveToolExecution(db, input);
   const model = await readTaskImageModel(db, execution);
   const apiMartModel = model?.protocol === "apimart" && !model.workflowConfigId ? model.modelId : undefined;
+  const nanoAction = input.parameters?.nanoBananaAction;
+  if (nanoAction !== undefined) {
+    if (apiMartModel !== "gemini-nano-banana-3" || input.batchId || input.originalSizeSourceId ||
+        !["image", "image-edit", "canvas-image", "canvas-edit"].includes(execution.toolKey) || !["image_generation", "inpaint"].includes(input.operationType))
+      throw new BillingError("INVALID_IMAGE_PARAMETERS", "当前模型或工具不支持这个图片快捷操作");
+    if (nanoAction === "parts") {
+      if (input.sourceUrls.length !== 1) throw new BillingError("INVALID_IMAGE_PARAMETERS", "提取图片部件需要且只接受一张参考图");
+      input.parameters = { ...input.parameters, size: "1:1", resolution: "1k", background: "transparent" };
+    } else if (nanoAction !== "variants" || ![2, 3, 4].some(count => count === input.parameters?.nanoBananaCount)) {
+      throw new BillingError("INVALID_IMAGE_PARAMETERS", "多版出图请选择 2–4 张");
+    }
+  }
   if (model?.imageDefaults && !model.workflowConfigId && !isLayerStudio && !input[QUICK_IMAGE_SNAPSHOT] && !input.originalSizeSourceId
     && ["image_generation", "inpaint", "batch_image", "upscale", "seamless_stitch"].includes(input.operationType)) {
     const { size, resolution, background, output_format, ...otherDefaults } = model.imageDefaults;
@@ -376,7 +388,7 @@ export async function enqueueTaskInTransaction(client: PoolClient, prepared: Pre
     modelConfigId: execution.modelConfigId,
     toolConfiguration: execution,
     priceSnapshot,
-    quantity: 1,
+    quantity: input.parameters?.nanoBananaAction === "variants" ? Number(input.parameters.nanoBananaCount) : input.parameters?.nanoBananaAction === "parts" ? 3 : 1,
     creditsEnabled: input.creditsEnabled,
   }, client);
   await client.query(

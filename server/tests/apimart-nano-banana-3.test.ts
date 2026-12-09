@@ -48,6 +48,14 @@ test("sends owned references in the paid POST and polls the saved ID without re-
   expect(requests).toEqual([endpoint + "/images/generations", endpoint + "/tasks/nano-3-task?language=zh"]);
 });
 
+test("an explicit variants request sends several outputs in one provider task and rejects 8K", () => {
+  const parameters = { nanoBananaAction: "variants", nanoBananaCount: 4, resolution: "2K" };
+  expect(buildApiMartImageRequest({ ...input, parameters }).payload).toMatchObject({ n: 4, resolution: "2K" });
+  expect(() => buildApiMartImageRequest({ ...input, parameters: { ...parameters, resolution: "8K" } })).toThrow("多版出图");
+  expect(buildApiMartImageRequest({ ...input, parameters: { nanoBananaAction: "parts", resolution: "1K", background: "transparent" } }).payload).toMatchObject({ n: 1, background: "transparent" });
+  expect(() => buildApiMartImageRequest({ ...input, parameters: { resolution: "2K", n: 4 } })).toThrow("每个图片任务的 n 必须为 1");
+});
+
 test("keeps Nano Banana Pro on the official ID and its separate 4K contract", () => {
   const pro = { ...input, modelId: NANO_BANANA_PRO_MODEL, parameters: { size: "21:9", resolution: "4K" } };
   expect(buildApiMartImageRequest(pro).payload).toEqual({

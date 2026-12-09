@@ -2917,7 +2917,10 @@ function WirelessCanvasPage({ sessionFlushRef, sessionRecoveryRef, writable }: {
         const node = nodesRef.current.find(item => item.id === quickGenerateNodeId);
         if (node) void recordActionsRef.current.restoreNodeGenerationInput(node);
     }, [quickGenerateNodeId]);
-    const generateQuickFromPanel = useCallback(() => void runQuickCanvasGeneration(), [runQuickCanvasGeneration]);
+    const generateQuickFromPanel = useCallback((action?: import("../../../../shared/nano-banana-image-options").NanoBananaQuickAction) => void runQuickCanvasGeneration(undefined, action), [runQuickCanvasGeneration]);
+    const setQuickReferenceRole = useCallback((id: string, role: string) => {
+        setQuickGenerateReferences(current => current.map(reference => reference.id === id ? { ...reference, role } : reference));
+    }, [setQuickGenerateReferences]);
     const cancelTitleEditing = useCallback(() => setTitleEditing(false), []);
     const goHomeFromTopBar = useCallback(() => navigate("/"), [navigate]);
     const goProjectsFromTopBar = useCallback(() => navigate("/canvas"), [navigate]);
@@ -3051,6 +3054,7 @@ function WirelessCanvasPage({ sessionFlushRef, sessionRecoveryRef, writable }: {
                         onRemoveReference={removeQuickGenerateReference}
                         onClearReferences={clearQuickGenerateReferences}
                         onMoveReference={moveQuickGenerateReference}
+                        onReferenceRoleChange={setQuickReferenceRole}
                         onMissingConfig={handleMissingModelConfig}
                         onGenerate={generateQuickFromPanel}
                     />

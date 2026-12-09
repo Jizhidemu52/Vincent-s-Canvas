@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Tooltip } from "antd";
 import { CanvasPersistedMediaPreview } from "@/components/canvas/canvas-persisted-media-preview";
 import type { ReferenceImage } from "@/types/image";
+import { imageReferenceRoleOptions } from "@/lib/image-reference-prompt";
 import { INTERNAL_IMAGE_DRAG } from "@/lib/dropped-images";
 
 type Props = {
@@ -16,9 +17,10 @@ type Props = {
     onMove: (id: string, targetId: string) => void;
     onRemove: (id: string) => void;
     onClear: () => void;
+    onRoleChange?: (id: string, role: string) => void;
 };
 
-export function CanvasQuickReferenceTray({ references, disabled, disabledReason, thumbnailSize, labelForReference, referenceOrder, onMove, onRemove, onClear }: Props) {
+export function CanvasQuickReferenceTray({ references, disabled, disabledReason, thumbnailSize, labelForReference, referenceOrder, onMove, onRemove, onClear, onRoleChange }: Props) {
     const t = useUiText();
     const [activeId, setActiveId] = useState<string | null>(null);
     const [draggingId, setDraggingId] = useState<string | null>(null);
@@ -55,5 +57,13 @@ export function CanvasQuickReferenceTray({ references, disabled, disabledReason,
         <div className="cw-reference-order">
             {activeIndex >= 0 ? <><span>{labelForReference?.(references[activeIndex]!, activeIndex) || `${t("图")}${numberFor(references[activeIndex]!, activeIndex)}`}</span><Tooltip title={blockedReason || (activeIndex === 0 ? t("已是第一张参考图") : undefined)}><span><button type="button" aria-label={t("参考图前移")} disabled={disabled || activeIndex === 0} style={disabled || activeIndex === 0 ? { pointerEvents: "none" } : undefined} onClick={() => move(activeIndex - 1)}><ArrowLeft size={14} />{t("前移")}</button></span></Tooltip><Tooltip title={blockedReason || (activeIndex === references.length - 1 ? t("已是最后一张参考图") : undefined)}><span><button type="button" aria-label={t("参考图后移")} disabled={disabled || activeIndex === references.length - 1} style={disabled || activeIndex === references.length - 1 ? { pointerEvents: "none" } : undefined} onClick={() => move(activeIndex + 1)}><ArrowRight size={14} />{t("后移")}</button></span></Tooltip></> : <span>{t("点击缩略图或拖动调整顺序")}</span>}
         </div>
+        {onRoleChange && activeIndex >= 0 ? <label className="mt-2 flex items-center justify-between gap-2 text-xs">
+            <span>{t("参考图用途")}</span>
+            <select aria-label={t("参考图用途")} className="min-w-0 rounded-md border border-[var(--cw-border)] bg-[var(--cw-panel)] px-2 py-1" disabled={disabled}
+                value={references[activeIndex]!.role || ""} onChange={event => onRoleChange(references[activeIndex]!.id, event.target.value)}>
+                <option value="">{t("由提示词决定")}</option>
+                {imageReferenceRoleOptions.map(role => <option key={role} value={role}>{t(role)}</option>)}
+            </select>
+        </label> : null}
     </section>;
 }

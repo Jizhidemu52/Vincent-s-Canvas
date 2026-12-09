@@ -79,6 +79,38 @@ integration("SQL task admission and atomic cancellation", () => {
     expect(saved.price_snapshot).toEqual(baseline.price_snapshot);
   });
 
+  test("Nano Banana variants hold the selected quantity in one task and reject unsupported combinations before billing", async () => {
+    const provider = randomUUID(), model = randomUUID(), userId = await user();
+    await fixture.db.query("INSERT INTO providers(id,name,protocol,base_url) VALUES($1,'Variant fixture','apimart','https://no-network.invalid')", [provider]);
+    await fixture.db.query("INSERT INTO model_configs(id,provider_id,name,model_id,capabilities,credit_cost,rmb_cost) VALUES($1,$2,'Variant fixture','gemini-nano-banana-3',ARRAY['generate','edit'],0,0)", [model, provider]);
+    const variant = input(userId, { modelConfigId: model, toolKey: "canvas-image", parameters: { nanoBananaAction: "variants", nanoBananaCount: 4, resolution: "2k" } });
+    const before = await balance(userId);
+    const first = await submit(variant);
+    expect((await submit(variant)).id).toBe(first.id);
+    const held = await row("SELECT quantity,credits FROM credit_reservations WHERE request_id=$1", [variant.requestId]);
+    expect(held.quantity).toBe(4);
+    expect(await balance(userId)).toBe(before - held.credits);
+    const invalid = [
+      { ...variant.parameters, resolution: "8k" },
+      { ...variant.parameters, nanoBananaCount: 5 },
+      { nanoBananaAction: "parts" },
+    ];
+    for (const parameters of invalid) {
+      const attempt = input(userId, { modelConfigId: model, parameters });
+      await expect(submit(attempt)).rejects.toMatchObject({ code: "INVALID_IMAGE_PARAMETERS" });
+      expect(await row("SELECT id FROM credit_reservations WHERE request_id=$1", [attempt.requestId])).toBeUndefined();
+    }
+    await expect(submit(input(userId, { parameters: variant.parameters }))).rejects.toMatchObject({ code: "INVALID_IMAGE_PARAMETERS" });
+    expect(await balance(userId)).toBe(before - held.credits);
+    const parts = input(userId, {
+      modelConfigId: model, toolKey: "canvas-edit", operationType: "inpaint",
+      sourceUrls: ["https://example.com/reference.png"],
+      parameters: { nanoBananaAction: "parts", background: "opaque", resolution: "8k" },
+    });
+    await submit(parts);
+    expect((await row("SELECT quantity FROM credit_reservations WHERE request_id=$1", [parts.requestId])).quantity).toBe(3);
+  });
+
   test("queued and processing work consume capacity; a paused task frees its slot but keeps its hold", async () => {
     const userId = await user();
     const first = await submit(input(userId, { maxInflightTasks: 2 }));

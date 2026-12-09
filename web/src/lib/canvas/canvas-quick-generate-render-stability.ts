@@ -49,7 +49,8 @@ export type CanvasQuickGeneratePanelRenderState = {
     onClearReferences: () => void;
     onMoveReference: (id: string, targetId: string) => void;
     onMissingConfig: () => void;
-    onGenerate: () => void;
+    onGenerate: (action?: import("../../../../shared/nano-banana-image-options").NanoBananaQuickAction) => void;
+    onReferenceRoleChange?: (id: string, role: string) => void;
     onOptimizedPrompt?: (prompt: string, input: import("../../../../shared/prompt-contracts").PromptInputData, references: import("@/types/image").ReferenceImage[]) => void;
 };
 
@@ -88,6 +89,7 @@ export function canvasQuickGeneratePanelPropsEqual(previous: CanvasQuickGenerate
         previous.onSizeChange === next.onSizeChange &&
         previous.onQualityChange === next.onQualityChange &&
         previous.onCountChange === next.onCountChange &&
+        previous.onReferenceRoleChange === next.onReferenceRoleChange &&
         previous.onImageOptionsChange === next.onImageOptionsChange &&
         previous.onSettingsNormalize === next.onSettingsNormalize &&
         previous.onPickReferences === next.onPickReferences &&
