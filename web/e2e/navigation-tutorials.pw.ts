@@ -14,6 +14,30 @@ test("每个导航板块都有可加载的视频和对应步骤", async ({ reque
     }
 });
 
+test("对象编辑标题旁可以直接播放三个操作视频", async ({ page, api }, info) => {
+    await page.setViewportSize({ width: 1440, height: 920 });
+    await page.goto("/layer-studio");
+    const header = page.locator(".layer-studio-workbench > header");
+    const entry = header.getByRole("button", { name: "对象编辑操作教学", exact: true });
+    await expect(entry).toBeInViewport();
+    await entry.click();
+    const player = page.getByRole("dialog", { name: "对象编辑操作教学", exact: true });
+    const chapters = player.getByRole("navigation", { name: "对象编辑视频章节" });
+    await expect(chapters.getByRole("button")).toHaveCount(3);
+    await page.screenshot({ path: info.outputPath("object-editing-video-chapters.png") });
+    for (const clip of clips.filter(clip => clip.label === "对象编辑")) {
+        await chapters.getByRole("button", { name: clip.title, exact: true }).click();
+        const video = player.locator("video");
+        await expect(video).toHaveAttribute("src", `/tutorials/${clip.id}.mp4`);
+        await expect.poll(() => video.evaluate(element => element.videoWidth > 0 && element.currentTime > 0.15)).toBe(true);
+        await player.getByRole("button", { name: "返回教学目录" }).click();
+    }
+    await player.getByRole("button", { name: "关闭教学视频" }).click();
+    await expect(entry).toBeVisible();
+    await expect(page).toHaveURL(/\/layer-studio$/);
+    expect(api.submissions).toEqual([]);
+});
+
 for (const width of [1440, 390]) {
     test(`导航视频直接播放和返回 · ${width}px`, async ({ page, api }, info) => {
         await page.setViewportSize({ width, height: 844 });

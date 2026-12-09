@@ -4,6 +4,7 @@ import { ChevronDown, ChevronUp, ImagePlus, Layers3, LoaderCircle, RefreshCw, Sp
 import { WorkbenchTasks, useWorkbenchTask } from "@/components/workbench-tasks";
 import { MobileWorkbenchSwitch, type WorkbenchPane } from "@/components/mobile-workbench-switch";
 import { MobileOptions } from "@/components/mobile-options";
+import { TutorialButton } from "@/components/tutorials/tutorial-button";
 import { ConversationImagePreview } from "@/components/conversation-image-preview";
 import { serverAssetContentUrl } from "@/lib/canvas/canvas-image-source";
 import { RemovableHistoryList } from "@/components/removable-history-list";
@@ -123,7 +124,8 @@ function LayerStudioPane({ ownerId }: { ownerId: string }) {
     if (!ready) return <div className="p-5 text-sm" role={error ? "alert" : "status"}>{error ? layerStudioUiMessage(error) : t("正在读取独立工作区…")}{error && <button type="button" className={smallButton} onClick={workspace.retryRead}>{t("重试读取")}</button>}</div>;
     return <div className="layer-studio-workbench flex h-full min-h-0 flex-col">
         <header className="flex shrink-0 items-center gap-3 border-b border-border px-6 py-4">
-            <Layers3 className="size-6 text-primary" /><div><h1 className="text-[28px] font-semibold leading-tight">{t(LAYER_STUDIO_LABEL)}</h1><p className="mt-1 text-[13px] text-muted-foreground">{t("上传图片，点选对象后直接调整。")}</p></div>
+            <Layers3 className="size-6 shrink-0 text-primary" /><div className="min-w-0 flex-1"><h1 className="text-[28px] font-semibold leading-tight">{t(LAYER_STUDIO_LABEL)}</h1><p className="mt-1 text-[13px] text-muted-foreground">{t("上传图片，点选对象后直接调整。")}</p></div>
+            <TutorialButton topic="layer-studio" label={LAYER_STUDIO_LABEL} caption="操作视频" />
         </header>
         <MobileWorkbenchSwitch pane={pane} onChange={showPane} />
         <div ref={scroller} data-mobile-pane={pane} className={`min-h-0 flex-1 overflow-y-auto lg:grid lg:overflow-hidden ${focused ? "lg:grid-cols-1" : "lg:grid-cols-[minmax(300px,350px)_minmax(0,1fr)]"}`}>
