@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import ts from "typescript";
 
 import { observeCanvasImageTask, type CanvasImageTaskBinding } from "@/lib/canvas/canvas-image-task-recovery";
+import { placeCanvasImageOutputs } from "@/lib/canvas/canvas-image-output-placement";
 import { fitNodeSize } from "@/lib/canvas/canvas-node-size";
 import {serverMediaId} from "@/services/canvas-media-links";
 import { shouldCancelCanvasGeneration, stopCanvasObservation } from "@/lib/canvas/canvas-project-async-lifecycle";
@@ -101,6 +102,7 @@ function harness(options: {
         "@/types/canvas": { CanvasNodeType },
         "@/lib/canvas/canvas-image-task-recovery": { observeCanvasImageTask },
         "@/lib/canvas/canvas-node-size": { fitNodeSize },
+        "@/lib/canvas/canvas-image-output-placement": { placeCanvasImageOutputs },
         "@/lib/canvas/canvas-project-async-lifecycle": { shouldCancelCanvasGeneration },
         "@/lib/canvas/canvas-generation-record": { compiledCanvasGenerationRecord },
         "@/lib/image-model-settings": { imageModelProfile },
@@ -761,6 +763,28 @@ describe("canvas original image task recovery", () => {
         expect(h.committed.some(save => save.nodes[1]!.metadata?.status === "success")).toBe(false);
         expect(h.committed.at(-1)!.nodes[1]!.metadata?.imageTask).toEqual(binding);
         expect(h.uploads).toEqual([completedTask.resultUrls[0]!]);
+        h.unmount();
+    });
+
+    test("a failed multi-result save restores the original binding and retries all outputs without duplicates", async () => {
+        const groupBinding = { ...binding, allResults: true as const };
+        const resultUrls = ["/api/assets/first/content", "/api/assets/second/content", "/api/assets/third/content"];
+        let failSave = true;
+        const h = harness({
+            binding: groupBinding,
+            query: async () => ({ ...completedTask, resultUrls }),
+            persist: async save => { if (failSave && save.nodes.length > 2) throw new Error("result persistence failed"); },
+        });
+        await h.action().recoverPending("result-node");
+        expect(h.nodes.current.map(node => node.id)).toEqual(["source-node", "result-node"]);
+        expect(h.result()!.metadata?.imageTask).toEqual(groupBinding);
+        expect(h.result()!.metadata?.status).toBe("error");
+        failSave = false;
+        await h.action().recoverPending("result-node");
+        await h.action().recoverPending("result-node");
+        expect(h.nodes.current.map(node => node.id)).toEqual(["source-node", "result-node", "result-node-result-2", "result-node-result-3"]);
+        expect(h.nodes.current.slice(1).every(node => node.metadata?.sourceTaskId === binding.taskId && !node.metadata?.imageTask)).toBe(true);
+        expect(h.uploads).toEqual([...resultUrls, ...resultUrls]);
         h.unmount();
     });
 

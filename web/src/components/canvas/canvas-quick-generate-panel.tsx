@@ -206,10 +206,10 @@ export const CanvasQuickGeneratePanel = memo(function CanvasQuickGeneratePanel({
                 {!referenceValidation.valid ? <p className="cw-reference-error" role="alert">{referenceValidation.message}</p> : null}
             </div>
             <div className="cw-generator-footer">
-                {supportsNanoActions ? <section className="mb-3 space-y-2" aria-label={t("图片快捷操作")}>
-                    <div className="grid grid-cols-2 gap-1.5 min-[500px]:grid-cols-4">
-                        {[{ key: "variants", label: "多版出图", Icon: LayoutGrid }, { key: "parts", label: "提取图片部件", Icon: Layers }, { key: "json", label: "查看发送参数", Icon: Code2 }].map(({ key, label, Icon }) =>
-                            <button key={key} type="button" aria-pressed={key === "json" ? undefined : action?.mode === key}
+                {supportsNanoActions ? <section className="@container mb-3 space-y-2" aria-label={t("图片快捷操作")}>
+                    <div className="grid grid-cols-2 gap-1.5 @min-[400px]:grid-cols-4">
+                        {[{ key: "variants", label: "多版出图", title: "多版出图", Icon: LayoutGrid }, { key: "parts", label: "提取部件", title: "提取图片部件", Icon: Layers }, { key: "json", label: "发送参数", title: "查看发送参数", Icon: Code2 }].map(({ key, label, title, Icon }) =>
+                            <button key={key} type="button" aria-label={t(title)} aria-pressed={key === "json" ? undefined : action?.mode === key}
                                 className="flex min-h-9 items-center justify-center gap-1 rounded-md border border-[var(--cw-border)] px-1.5 py-1 text-xs leading-tight transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-primary aria-pressed:bg-muted disabled:opacity-45"
                                 disabled={key !== "json" && (running || (key === "variants" && multiDisabled && variantCount === 1))}
                                 onClick={() => key === "json" ? showRequestPreview() : setAction(action?.mode === key ? undefined : key === "variants" ? { mode: "variants", count: 4 } : { mode: "parts" })}>

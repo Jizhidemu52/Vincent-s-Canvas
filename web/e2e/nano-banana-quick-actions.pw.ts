@@ -118,7 +118,10 @@ test("canvas reference roles and transparent output are previewable; parts keeps
     await configureNanoModel(page);
     api.taskStatus = "processing";
     const projectId = await newCanvas(page);
+    const dock = page.getByRole("region", { name: "试款输入条" });
+    await dock.getByRole("textbox", { name: "设计要求", exact: true }).fill("保留这条快捷草稿");
     await page.getByRole("button", { name: "展开创建面板", exact: true }).click();
+    await expect(dock).toBeHidden();
     const panel = page.getByTestId("canvas-quick-generate-panel");
     const generate = panel.locator("button.cw-generate-button");
     const chooser = page.waitForEvent("filechooser");
@@ -163,4 +166,6 @@ test("canvas reference roles and transparent output are previewable; parts keeps
     task.status = "success";
     await expect.poll(() => api.document(projectId)?.nodes.filter((node: any) => node.metadata?.sourceTaskId === task.id && node.metadata?.status === "success").length).toBe(3);
     expect(api.submissions).toHaveLength(1);
+    await page.getByRole("button", { name: "收起创建面板", exact: true }).click();
+    await expect(dock.getByRole("textbox", { name: "设计要求", exact: true })).toHaveValue("保留这条快捷草稿");
 });
