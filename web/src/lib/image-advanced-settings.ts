@@ -1,3 +1,4 @@
+import { NANO_BANANA_3_THINKING } from "../../../shared/nano-banana-image-options";
 import type { ReferenceImage } from "@/types/image";
 import type { ImageModelDefaults } from "../../../shared/image-generation-defaults";
 
@@ -10,6 +11,12 @@ const fallback = boolean("official_fallback", "允许官方渠道回退", "由�
 
 /** Only documented fields for the selected adapter are exposed or submitted. */
 function nativeImageOptionFields(profile: Profile): ImageOptionField[] {
+    if (profile.kind === "resolution-4k") return [moderation];
+    if (profile.kind === "resolution-8k") return [
+        { key: "background", label: "背景", options: ["auto", "opaque", "transparent"] },
+        { key: "thinking_level", label: "思考程度", options: NANO_BANANA_3_THINKING },
+        moderation,
+    ];
     if (profile.kind === "seedream55") return [
         { key: "resolution", label: "清晰度 / 分辨率", options: ["1k", "1.5k", "2k"] },
         { key: "background", label: "背景", options: ["auto", "opaque", "transparent"] },

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v0.5.187
+
++ 接入 Nano Banana 3 和 Nano Banana Pro 文生图与参考图编辑。Nano Banana 3 支持 1K–8K、透明背景与思考程度，Nano Banana Pro 支持 1K–4K。
+
 ## v0.5.186
 
 + 区分 APIMart 单次握手耗时和包含退避的总耗时，避免将多次重试误计为一次慢握手。

@@ -6,6 +6,7 @@ import { IMAGE_RESULT_POSTPROCESS_FAILURE_PREFIX } from "../../shared/generation
 import type { ImageModelDefaults } from "../../shared/image-generation-defaults";
 import { singleImageTaskParameters } from "./image-task-policy";
 import { QWEN_IMAGE_MODEL, QWEN_IMAGE_REFERENCE_LIMIT } from "../../shared/qwen-image-options";
+import { isNanoBananaImageModel } from "../../shared/nano-banana-image-options";
 import { preflightApiMartImageRequest } from "./apimart-image";
 import { BillingError, reserveCredits, settleReservation, type PriceSnapshot } from "./billing";
 import { workflowPollWindow } from "./task-poll-window";
@@ -261,8 +262,8 @@ export async function prepareTaskEnqueue(
         throw new BillingError("INVALID_IMAGE_PARAMETERS", referenceSizeMessage(index, bytes, limit));
     }
   }
-  if (apiMartModel === QWEN_IMAGE_MODEL) {
-    if (input.sourceUrls.length > QWEN_IMAGE_REFERENCE_LIMIT) throw new BillingError("TOO_MANY_REFERENCES", `Qwen Image 3.0 最多支持 ${QWEN_IMAGE_REFERENCE_LIMIT} 张参考图`);
+  if (apiMartModel === QWEN_IMAGE_MODEL || isNanoBananaImageModel(apiMartModel)) {
+    if (apiMartModel === QWEN_IMAGE_MODEL && input.sourceUrls.length > QWEN_IMAGE_REFERENCE_LIMIT) throw new BillingError("TOO_MANY_REFERENCES", `Qwen Image 3.0 最多支持 ${QWEN_IMAGE_REFERENCE_LIMIT} 张参考图`);
     try {
       preflightApiMartImageRequest({ modelId: apiMartModel, parameters: input.parameters, prompt: input.prompt,
         sourceImages: input.sourceUrls.map(() => "https://owned-reference.invalid/source.png") });

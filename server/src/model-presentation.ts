@@ -142,6 +142,7 @@ const anonymousProfiles = {
   "mai-image": "mai-image",
   "mai-image-v2": "mai-image-v2",
   "qwen-image": "qwen-image",
+  "resolution-8k": "resolution-8k", "resolution-4k": "resolution-4k",
   seedream55: "seedream55",
 } as const;
 

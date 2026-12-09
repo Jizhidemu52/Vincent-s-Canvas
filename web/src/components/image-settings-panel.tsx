@@ -160,7 +160,7 @@ export function ImageSettingsPanel({ config, onConfigChange, onConfigNormalize =
             {profile.kind === "mai-image" || profile.kind === "seedream55" || profile.kind === "qwen-image" ? null : referenceQualityDisabled ? <p role="status" className="text-xs leading-5" style={{ color: theme.node.muted }}>{uiText("参考图模式不提交 quality；移除全部参考图后可设置图片质量。")}</p> : <div className="ip-row">
                 <span className="ip-label">{uiText(profile.qualityLabel)}</span>
                 {profile.kind === "quality-resolution" || profile.kind === "resolution-1k" || profile.kind === "grok-image" ? <Select className="ip-select" data-usage-control={profile.kind === "resolution-1k" ? "resolution" : "quality"} aria-label={uiText(profile.qualityLabel)} value={normalized.quality} onChange={value => onConfigChange("quality", value)} options={profile.qualities.map(value => ({ value, label: imageQualityLabel(value) }))} /> : <div className="ip-segments" role="group" aria-label={uiText(profile.qualityLabel)}>
-                    {profile.qualities.map(value => <button key={value} data-usage-control={profile.kind === "gemini" ? "resolution" : "quality"} data-usage-value={value} type="button" aria-pressed={normalized.quality === value} onClick={() => onConfigChange("quality", value)}>{imageQualityLabel(value)}</button>)}
+                    {profile.qualities.map(value => <button key={value} data-usage-control={(profile.kind === "gemini" || profile.kind === "resolution-8k" || profile.kind === "resolution-4k") ? "resolution" : "quality"} data-usage-value={value} type="button" aria-pressed={normalized.quality === value} onClick={() => onConfigChange("quality", value)}>{imageQualityLabel(value)}</button>)}
                 </div>}
             </div>}
             </> : !profile.verified ? <p className="py-2 text-xs leading-5 opacity-60">{uiText(profile.tip)}</p> : null;
@@ -246,7 +246,7 @@ export function ImageSettingsPanel({ config, onConfigChange, onConfigNormalize =
 }
 
 export function imageOptionLabel(value: string) {
-    return ({ "": uiText("默认"), true: uiText("开启"), false: uiText("关闭"), auto: uiText("自动"), opaque: uiText("不透明"), transparent: uiText("透明"), png: "PNG", jpeg: "JPEG", webp: "WebP", gif: "GIF", low: uiText("低"), medium: uiText("中"), high: uiText("高") } as Record<string, string>)[value] || value;
+    return ({ "": uiText("默认"), true: uiText("开启"), false: uiText("关闭"), auto: uiText("自动"), opaque: uiText("不透明"), transparent: uiText("透明"), png: "PNG", jpeg: "JPEG", webp: "WebP", gif: "GIF", minimal: uiText("最低"), low: uiText("低"), medium: uiText("中"), high: uiText("高") } as Record<string, string>)[value] || value;
 }
 
 function ImageMarkupInput({ value, referenceCount, contextKey, onChange }: { value: string; referenceCount: number; contextKey: string; onChange: (value: string) => void }) {

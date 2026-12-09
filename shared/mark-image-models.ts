@@ -1,3 +1,4 @@
+import { NANO_BANANA_3_MODEL, NANO_BANANA_PRO_MODEL } from "./nano-banana-image-options";
 import { QWEN_IMAGE_MODEL } from "./qwen-image-options";
 
 /** Dedicated provider identity keeps Mark credentials and model choices separate from other channels. */
@@ -32,6 +33,8 @@ export const MARK_PLATFORM_MODELS = [
   { demoOrdinal: 10, modelId: "claude-sonnet-5-5", name: "aplmart-claude-sonnet-5-5", description: "文字对话与图文理解", defaultEnabled: true, capabilities: ["chat", "vision", "tools"] as const },
   ...MARK_GPT26_IMAGE_MODELS.map(model => ({ ...model, capabilities: ["generate", "edit", "batch"] as const })),
   { demoOrdinal: 16, modelId: "mai-image-2.7-flash", name: "aplmart-mai2.7-flash", description: "快速出图与最多 5 图参考编辑；支持 1K / 2K 文生图", defaultEnabled: true, capabilities: ["generate", "edit", "batch"] as const },
+  { demoOrdinal: 20, modelId: NANO_BANANA_PRO_MODEL, name: "Nano Banana Pro", description: "高保真参考图编辑与 1K–4K 输出", defaultEnabled: true, capabilities: ["generate", "edit", "batch"] as const },
+  { demoOrdinal: 19, modelId: NANO_BANANA_3_MODEL, name: "Nano Banana 3", description: "参考图编辑、透明背景与 1K–8K 输出", defaultEnabled: true, capabilities: ["generate", "edit", "batch"] as const },
   { demoOrdinal: 18, modelId: QWEN_IMAGE_MODEL, name: "Qwen Image 3.0", description: "文生图与参考图编辑，支持 1K / 2K、最多 3 张参考图", defaultEnabled: true, capabilities: ["generate", "edit", "batch"] as const },
   { demoOrdinal: 14, modelId: "seedream-5-5", name: "豆包生图", description: "图片生成、参考图编辑与透明背景；图层拆分使用独立工作区", defaultEnabled: false, capabilities: ["generate", "edit"] as const },
   { demoOrdinal: 15, modelId: "gemini-4-carbon", name: "aplmart-gemini-4-carbon", description: "文字对话、图文理解与工具调用", defaultEnabled: true, capabilities: ["chat", "vision", "tools"] as const },

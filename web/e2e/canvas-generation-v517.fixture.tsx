@@ -46,7 +46,8 @@ function Fixture() {
     const [selected, setSelected] = useState("one");
     const [configuration, setConfiguration] = useState<CanvasNodeData>({ id: "config", type: CanvasNodeType.Config, title: "可复用生成配置", width: 380, height: 300, position: { x: 0, y: 0 }, metadata: { model: "mask-test", generationMode: "image", prompt: "保留样衣结构与面料纹理，制作商务蓝色款。", count: 4, configImageInputMode: "combined" } });
     const [generationClicks, setGenerationClicks] = useState(0);
-    const [advancedConfig, setAdvancedConfig] = useState({ ...defaultConfig, model: "mask-test", imageModel: "mask-test" });
+    const settingsModel = new URLSearchParams(location.search).get("model") || "mask-test";
+    const [advancedConfig, setAdvancedConfig] = useState({ ...defaultConfig, model: settingsModel, imageModel: settingsModel });
     const [advancedSubmitted, setAdvancedSubmitted] = useState("");
     const tool = new URLSearchParams(location.search).get("tool");
     if (tool === "connection") return <CanvasGraphProvider><ConnectionFixture /></CanvasGraphProvider>;

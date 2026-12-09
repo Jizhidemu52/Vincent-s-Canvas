@@ -17,6 +17,7 @@ from creative_seed import MIGRATIONS as CREATIVE_MIGRATIONS, SEED_PATH, build_so
 
 PACKAGE_FILES = [
     "ops/deploy.sh", "ops/release/deploy.py", "ops/release/contract.py", "ops/release/README.md",
+    "ops/release/activate-nano-banana-models.sql",
     "ops/release/activity.sql", "ops/release/database-state.sql", "ops/release/maintenance.sql",
     "ops/baota/acceptance.py", "ops/baota/deploy.sh", "ops/baota/doctor.py", "ops/baota/gate.py", "ops/baota/release.py",
     "ops/baota/runtime-probe.ts", "ops/baota/site-proxy.conf",

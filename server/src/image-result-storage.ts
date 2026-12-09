@@ -17,6 +17,7 @@ type StoredResultInput = {
   save: (role: ResultRole, image: ImageBytes, metadata: Record<string, unknown>) => Promise<AssetReference>;
   updateMetadata: (asset: AssetReference, metadata: Record<string, unknown>) => Promise<void>;
   process?: typeof processImageResult;
+  providerNativeTransparency?: boolean;
 };
 
 export class ImageResultPersistenceError extends Error {
@@ -33,7 +34,14 @@ export function hasImageResultProcessing(parameters: Record<string, unknown>) {
 
 /** Persist upstream bytes before any fallible local decoding, mask loading or conversion. */
 export async function storeImageResult(input: StoredResultInput): Promise<AssetReference> {
-  const postprocess = hasImageResultProcessing(input.parameters);
+  const parameters = input.providerNativeTransparency && input.parameters.background === "transparent"
+    ? { ...input.parameters, background: undefined }
+    : input.parameters;
+  const postprocess = hasImageResultProcessing(parameters);
+  if (input.providerNativeTransparency && input.parameters.background === "transparent" && input.result.mimeType !== "image/png") {
+    const original = await input.save("provider-original", input.result, {});
+    throw new ImageResultPersistenceError(original, new Error("供应商未返回所需的透明 PNG"));
+  }
   if (!postprocess && !input.expectedOriginalSize) return input.save("primary", input.result, {});
   // Initially visible: if processing is interrupted this original remains recoverable in the library.
   const original = await input.save("provider-original", input.result, {});

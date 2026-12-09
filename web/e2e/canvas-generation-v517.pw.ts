@@ -446,3 +446,19 @@ test("annotation eraser removes two marks in one stroke and restores the origina
     await tool("重做图片编辑").click();
     await expect.poll(pixels).toBe(original);
 });
+
+test("Nano Banana models expose separate settings and submit only their supported parameters", async ({ page }, info) => {
+    await page.goto("/__generation?tool=advanced&model=gemini-nano-banana-3");
+    await page.getByRole("button", { name: "8K", exact: true }).click();
+    await page.getByRole("radiogroup", { name: "背景", exact: true }).getByText("透明", { exact: true }).click();
+    await page.getByRole("button", { name: "检查发送参数", exact: true }).click();
+    expect(JSON.parse((await page.getByTestId("advanced-submitted").textContent())!)).toMatchObject({ resolution: "8k", background: "transparent" });
+    await page.screenshot({ path: info.outputPath("nano-banana-3.png") });
+
+    await page.goto("/__generation?tool=advanced&model=gemini-3-pro-image-preview-official");
+    await page.getByRole("button", { name: "4K", exact: true }).click();
+    await expect(page.getByRole("button", { name: "8K", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("radiogroup", { name: "背景", exact: true })).toHaveCount(0);
+    await page.getByRole("button", { name: "检查发送参数", exact: true }).click();
+    expect(JSON.parse((await page.getByTestId("advanced-submitted").textContent())!)).toMatchObject({ resolution: "4k" });
+});

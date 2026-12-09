@@ -140,3 +140,17 @@ describe("durable image variants without paid replay", () => {
     expect(resolveImageResultVariants(h.assets[0]!, [])).toMatchObject({ original: { assetId: primary.assetId } });
   });
 });
+
+test("preserves native high-resolution transparent PNG without invoking local conversion", async () => {
+  const stored: string[] = [];
+  const result = { bytes: Buffer.from("8600 pixel upstream image"), mimeType: "image/png" };
+  const asset = { assetId: "nano-original", url: "/api/assets/nano-original/content", mimeType: "image/png", filename: "nano-original.png" };
+  await expect(storeImageResult({
+    result, parameters: { background: "transparent", resolution: "8k" }, resultIndex: 0,
+    providerNativeTransparency: true,
+    save: async (role, image) => { stored.push(role); expect(image).toBe(result); return asset; },
+    updateMetadata: async () => {},
+    process: async () => { throw new Error("Native results must not be decoded for conversion"); },
+  })).resolves.toEqual(asset);
+  expect(stored).toEqual(["primary"]);
+});

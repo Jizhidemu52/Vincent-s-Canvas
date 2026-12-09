@@ -310,7 +310,7 @@ export function useEffectiveConfig(scope?: "canvas" | "image") {
         const textModel = status === "ready" ? resolveToolModel({ models, tools, prices: [] }, "canvas-chat")?.modelId || "" : "";
         return { ...config, channelMode: "local" as const, imageModel, textModel,
             ...(scope && selected?.imageDefaults?.size ? { size: selected.imageDefaults.size } : {}),
-            ...(scope && selected?.imageDefaults && (selected.imageDefaults.quality || ["gemini", "resolution", "resolution-1k", "pixel", "gpt"].includes(selected.imageParameterProfile || "") && selected.imageDefaults.resolution)
+            ...(scope && selected?.imageDefaults && (selected.imageDefaults.quality || ["gemini", "resolution", "resolution-1k", "resolution-8k", "resolution-4k", "pixel", "gpt"].includes(selected.imageParameterProfile || "") && selected.imageDefaults.resolution)
                 ? { quality: selected.imageDefaults.quality || selected.imageDefaults.resolution! } : {}),
             model: scope || config.model === config.imageModel || config.model === DEFAULT_IMAGE_MODEL ? imageModel : config.model };
     }, [config, models, tools, status, scope]);

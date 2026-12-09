@@ -1,9 +1,13 @@
 import { MARK_IMAGE_MODELS, MARK_GPT26_IMAGE_MODELS, MARK_EXTRA_IMAGE_MODELS } from "./mark-image-models";
 
+import { NANO_BANANA_3_MODEL, NANO_BANANA_PRO_MODEL } from "./nano-banana-image-options";
+
 export const IMAGE_REFERENCE_MAX_BYTES = 20 * 1024 * 1024;
 const models = new Set<string>(
     [...MARK_IMAGE_MODELS, ...MARK_GPT26_IMAGE_MODELS, ...MARK_EXTRA_IMAGE_MODELS].map((model) => model.modelId),
 );
+models.add(NANO_BANANA_3_MODEL);
+models.add(NANO_BANANA_PRO_MODEL);
 models.add("mai-image-2.6-flash");
 models.add("mai-image-2.7-flash");
 

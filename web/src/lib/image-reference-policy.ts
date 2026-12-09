@@ -2,6 +2,7 @@ import { useBusinessConfigStore } from "@/stores/use-business-config-store";
 import { referenceSizeMessage } from "../../../shared/image-reference-limit";
 import type { ImageReferenceItem, ImageReferenceOrigin, ReferenceImage } from "@/types/image";
 import { AVIF_REFERENCE_UNSUPPORTED_MESSAGE } from "../../../shared/generation-error";
+import { NANO_BANANA_REFERENCE_LIMIT } from "../../../shared/nano-banana-image-options";
 import { QWEN_IMAGE_REFERENCE_LIMIT, QWEN_IMAGE_REFERENCE_MAX_BYTES, QWEN_IMAGE_REFERENCE_MIMES } from "../../../shared/qwen-image-options";
 import { uiText } from "./i18n";
 import { imageModelProfile } from "./image-model-settings";
@@ -24,6 +25,7 @@ export function referencePolicyForModel(modelId: string, profile = imageModelPro
     if (profile.kind === "qwen-image") return { label: "Qwen Image 3.0", minimum: 0, maximum: QWEN_IMAGE_REFERENCE_LIMIT, supportsReferences: true };
     if (profile.kind === "mai-image") return { label: label(profile.mai27 ? "MAI Image 2.7 Flash" : "MAI Image 2.6 Flash"), minimum: 0, maximum: 5, supportsReferences: true };
     if (profile.kind === "quality-resolution") return { label: label("当前出图模型"), minimum: 0, maximum: 16, supportsReferences: true };
+    if (profile.kind === "resolution-8k" || profile.kind === "resolution-4k") return { label: label(profile.kind === "resolution-8k" ? "Nano Banana 3" : "Nano Banana Pro"), minimum: 0, maximum: NANO_BANANA_REFERENCE_LIMIT, supportsReferences: true };
     if (profile.kind === "resolution-1k") return { label: "当前工作台（应用限制，并非渠道固定上限）", minimum: 0, maximum: 16, supportsReferences: true };
     if (profile.kind === "grok-image") return { label: label("Grok Image 2"), minimum: 0, maximum: 3, supportsReferences: true };
     if (profile.kind === "midjourney-blend") return { label: label("Midjourney Blend"), minimum: 2, maximum: 4, supportsReferences: true };

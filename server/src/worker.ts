@@ -46,6 +46,7 @@ import { createGenerationTiming, type GenerationTiming, type GenerationTimingOut
 import { fetchProviderResult } from "./provider-result";
 import { inlineProviderImageDataUrl } from "./provider-image-result";
 import { assertImageEditMaskSupport, prepareImageEditInput } from "./image-edit-input";
+import { NANO_BANANA_3_MODEL } from "../../shared/nano-banana-image-options";
 import { imageResultExtension, ImageResultPersistenceError, storeImageResult } from "./image-result-storage";
 import { ImageResultProcessingError, validateQuickImageSource } from "./image-result-processing";
 import { isRecraftAction, recraftProviderId, recraftTools } from "../../shared/recraft-tools";
@@ -1045,6 +1046,7 @@ async function storeResults(
       const primary = await storeImageResult({
         expectedOriginalSize: task.original_size_source_id ? String(task.parameters.size) : undefined,
         result, parameters: task.parameters, resultIndex: index,
+        providerNativeTransparency: task.protocol === "apimart" && task.model_id === NANO_BANANA_3_MODEL,
         prepareEditInput: async () => {
           if(task.parameters.tryoutFabricRegion!==undefined)return {references:await loadSourceAssets(task.source_urls.slice(0,1),task.user_id)};
           const archive = task.parameters.inputArchive as Record<string, unknown> | undefined;

@@ -7,9 +7,11 @@ import { APIMART_IMAGE_MAX_BYTES, isPublicHttpUrl, normalizeApiMartImageUrl, upl
 import { buildSeedream55Request, parseSeedream55Manifest, seedream55PollInterval, type Seedream55Manifest } from "./seedream55-image";
 import { QWEN_IMAGE_MAX_EDGE, QWEN_IMAGE_MIN_EDGE, QWEN_IMAGE_MODEL, QWEN_IMAGE_RATIOS, QWEN_IMAGE_REFERENCE_LIMIT, QWEN_IMAGE_REFERENCE_MAX_BYTES, QWEN_IMAGE_REFERENCE_MIMES } from "../../shared/qwen-image-options";
 
+import { NANO_BANANA_3_MODEL, NANO_BANANA_3_RATIOS, NANO_BANANA_REFERENCE_LIMIT, NANO_BANANA_3_RESOLUTIONS, NANO_BANANA_3_THINKING, NANO_BANANA_PRO_MODEL, NANO_BANANA_PRO_RATIOS, NANO_BANANA_PRO_RESOLUTIONS, isNanoBananaImageModel } from "../../shared/nano-banana-image-options";
+
 type MarkImageModel = "gpt-image-2.5-flare" | "gpt-image-2.5-sunburst" | "gpt-image-2.6-flare" | "gpt-image-2.6-sunburst" | "gemini-nano-banana-2.1";
 type GrokImageModel = "grok-imagine-image-2.0";
-export type ApiMartImageModel = "seedream-5-5" | typeof QWEN_IMAGE_MODEL | "gpt-image-2" | "gemini-3.1-flash-image-preview" | "midjourney" | "midjourney-blend" | "mai-image-2.6-flash" | "mai-image-2.7-flash" | MarkImageModel | GrokImageModel;
+export type ApiMartImageModel = "seedream-5-5" | typeof QWEN_IMAGE_MODEL | typeof NANO_BANANA_3_MODEL | typeof NANO_BANANA_PRO_MODEL | "gpt-image-2" | "gemini-3.1-flash-image-preview" | "midjourney" | "midjourney-blend" | "mai-image-2.6-flash" | "mai-image-2.7-flash" | MarkImageModel | GrokImageModel;
 export type ApiMartImageBytes = { bytes: Uint8Array; mimeType: string; filename?: string };
 type ImageReference = string | ApiMartImageBytes;
 
@@ -54,7 +56,7 @@ const GROK_RESPONSE_VERSION = "2026-07-27";
 
 export function apiMartImageModel(modelId: string): ApiMartImageModel | null {
   const normalized = modelId.trim().toLowerCase();
-  if (normalized === "seedream-5-5" || normalized === QWEN_IMAGE_MODEL) return normalized;
+  if (normalized === "seedream-5-5" || normalized === QWEN_IMAGE_MODEL || isNanoBananaImageModel(normalized)) return normalized;
   if (normalized === "mai-image-2.6-flash" || normalized === "mai-image-2.7-flash") return normalized;
   if (normalized === "grok-imagine-image-2.0") return normalized;
   if (MARK_IMAGE_MODELS.has(normalized)) return normalized as MarkImageModel;
@@ -87,6 +89,7 @@ function buildImageRequest(input: ApiMartImageInput, encodeReferences: boolean):
   if (kind !== "midjourney-blend" && !input.prompt.trim()) throw new Error("请填写图像生成或编辑描述");
   if (input.parameters.n !== undefined && input.parameters.n !== 1) throw new Error("画布已拆分批量任务，每个图片任务的 n 必须为 1");
   if (kind === QWEN_IMAGE_MODEL) return buildQwenImageRequest(input, encodeReferences);
+  if (isNanoBananaImageModel(kind)) return buildNanoBananaImageRequest(input, kind, encodeReferences);
   if (isMaiImageModel(kind)) return buildMaiImageRequest(input, false, encodeReferences);
   if (isMarkImageModel(kind)) return buildMarkImageRequest(input, kind, false, encodeReferences);
   if (kind === "grok-imagine-image-2.0") return buildGrokImageRequest(input);
@@ -174,12 +177,47 @@ function isMarkImageModel(kind: ApiMartImageModel): kind is MarkImageModel {
 const INLINE_EDIT_MODELS = new Set([...MARK_IMAGE_MODELS, "gpt-image-2", "mai-image-2.6-flash", "mai-image-2.7-flash", "midjourney-blend", QWEN_IMAGE_MODEL, "seedream-5-5"]);
 
 export function acceptsInlineEditReferences(modelId: string, baseUrl: string, sources: readonly ApiMartImageBytes[] = []) {
+  if (isNanoBananaImageModel(modelId)) return /^https:\/\/api\.(?:apib|apimart)\.ai\/v1\/?$/.test(baseUrl)
+    && sources.reduce((sum, image) => sum + image.bytes.byteLength, 0) <= APIMART_IMAGE_MAX_BYTES;
   if ((modelId === "seedream-5-5" || modelId === "gpt-image-2") && sources.reduce((sum, image) => sum + image.bytes.byteLength, 0) > APIMART_IMAGE_MAX_BYTES) return false;
   return INLINE_EDIT_MODELS.has(modelId) && /^https:\/\/api\.apib\.ai\/v1\/?$/.test(baseUrl);
 }
 
 function isMaiImageModel(kind: ApiMartImageModel) {
   return kind === "mai-image-2.6-flash" || kind === "mai-image-2.7-flash";
+}
+
+function buildNanoBananaImageRequest(input: ApiMartImageInput, kind: typeof NANO_BANANA_3_MODEL | typeof NANO_BANANA_PRO_MODEL, encodeReferences: boolean): ApiMartImageRequest {
+  const { parameters } = input;
+  const references = imageReferences(input);
+  const nano3 = kind === NANO_BANANA_3_MODEL;
+  const label = nano3 ? "Nano Banana 3" : "Nano Banana Pro";
+  if (input.maskImage || input.maskDataUrl !== undefined) throw new Error(label + " 不支持独立蒙版");
+  if (references.length > NANO_BANANA_REFERENCE_LIMIT) throw new Error(label + " 最多支持 14 张参考图");
+  for (const reference of references) {
+    if (typeof reference !== "string" || reference.startsWith("data:")) {
+      const source = decodeGenerationReference(reference);
+      if (!nano3 && !["image/jpeg", "image/png", "image/webp"].includes(source.mimeType)) throw new Error("Nano Banana Pro 参考图仅支持 JPEG、PNG 或 WebP");
+    } else if (!isPublicHttpUrl(reference)) throw new Error(label + " 参考图须为受支持的图片或公开 HTTP(S) 地址");
+  }
+  const size = enumParameter(typeof parameters.size === "string" ? parameters.size.toLowerCase().replace("x", ":") : parameters.size, nano3 ? NANO_BANANA_3_RATIOS : NANO_BANANA_PRO_RATIOS, "size", "auto");
+  const resolution = enumParameter(typeof parameters.resolution === "string" ? parameters.resolution.toLowerCase() : parameters.resolution, nano3 ? NANO_BANANA_3_RESOLUTIONS : NANO_BANANA_PRO_RESOLUTIONS, "resolution", "1k");
+  if (!nano3 && ((parameters.background !== undefined && parameters.background !== "auto") || parameters.thinking_level !== undefined)) throw new Error("Nano Banana Pro 不支持指定背景或思考程度");
+  if (parameters.nsfw_check !== undefined && typeof parameters.nsfw_check !== "boolean") throw new Error("nsfw_check 必须为布尔值");
+  return {
+    path: "/images/generations",
+    payload: {
+      model: kind, prompt: input.prompt, n: 1, size, resolution: resolution.toUpperCase(),
+      ...(nano3 ? {
+        background: enumParameter(parameters.background, ["auto", "transparent", "opaque"], "background", "auto"),
+        thinking_level: enumParameter(parameters.thinking_level, NANO_BANANA_3_THINKING, "thinking_level", "medium"),
+      } : {}),
+      ...(parameters.nsfw_check !== undefined ? { nsfw_check: parameters.nsfw_check } : {}),
+      ...(references.length ? { image_urls: referencePayload(references, encodeReferences) } : {}),
+    },
+    pollIntervalMs: 4_000,
+    timeoutMs: 15 * 60_000,
+  };
 }
 
 function buildQwenImageRequest(input: ApiMartImageInput, encodeReferences: boolean): ApiMartImageRequest {
@@ -557,7 +595,7 @@ export async function stepApiMartImageTask(input: ApiMartImageTaskInput, runtime
   const poll = runtime.fetch || fetch;
   const wait = runtime.sleep || sleep;
   let taskId = input.upstreamTaskId?.trim();
-  let pollIntervalMs = kind === "seedream-5-5" ? seedream55PollInterval(input.submissionStartedAt, runtime.now?.()) : kind === "gemini-nano-banana-2.1" || kind === "mai-image-2.7-flash" || kind === QWEN_IMAGE_MODEL ? 3_000 : 2_000;
+  let pollIntervalMs = kind === "seedream-5-5" ? seedream55PollInterval(input.submissionStartedAt, runtime.now?.()) : kind === "gemini-nano-banana-2.1" || kind === "mai-image-2.7-flash" || kind === QWEN_IMAGE_MODEL ? 3_000 : isNanoBananaImageModel(kind) ? 4_000 : 2_000;
   if (!taskId) {
     if (input.submissionStarted) throw new Error("图片提交状态未知；为避免重复收费，不会自动重新提交，请核查上游任务");
     if (kind === "grok-imagine-image-2.0") {

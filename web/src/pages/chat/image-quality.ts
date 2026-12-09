@@ -21,7 +21,7 @@ export function chatImageQualitySettings(profile: ReturnType<typeof imageModelPr
     const labels: Record<string, string> = { auto: "自动", high: "高画质", medium: "标准", low: "普通" };
     return {
         quality, adjustable, independentResolution, resolution,
-        label: independentResolution ? "图片质量" : ["gpt", "gemini", "resolution-1k"].includes(profile.kind) ? "清晰度" : "画质",
+        label: independentResolution ? "图片质量" : ["gpt", "gemini", "resolution-1k", "resolution-8k", "resolution-4k"].includes(profile.kind) ? "清晰度" : "画质",
         resolutionOptions: profile.resolutions.map(value => ({ value, label: value.toUpperCase() })),
         options: adjustable ? profile.qualities.map(value => ({ value, label: labels[value] || value.toUpperCase() }))
             : [{ value: quality, label: "模型默认" }],

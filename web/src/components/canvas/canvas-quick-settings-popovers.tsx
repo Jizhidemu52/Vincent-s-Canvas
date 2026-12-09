@@ -71,7 +71,7 @@ export function CanvasQuickQualityOptions({ config, profile, referenceCount, onC
             <h4>{t(profile.qualityLabel)}</h4>
             <div className="cw-parameter-choices" role="group" aria-label={t(profile.qualityLabel)}>
                 {profile.qualities.map(value => <button key={value} type="button" aria-pressed={settings.quality === value}
-                    data-usage-control={profile.kind === "gemini" || profile.kind === "resolution-1k" || profile.kind === "gpt" ? "resolution" : "quality"} data-usage-value={value}
+                    data-usage-control={profile.kind === "gemini" || profile.kind === "resolution-1k" || profile.kind === "resolution-8k" || profile.kind === "resolution-4k" || profile.kind === "gpt" ? "resolution" : "quality"} data-usage-value={value}
                     onClick={() => onConfigChange("quality", value)}>{qualityLabel(value)}</button>)}
             </div>
         </section>}

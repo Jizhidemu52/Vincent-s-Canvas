@@ -20,7 +20,7 @@ export function mergePromptEditorParameters(original: Record<string, unknown> | 
         // These image controls are represented by the profile-aware editor; never retain an old model's values.
         for (const key of ["resolution", "background", "output_format", "output_compression"]) delete parameters[key];
         Object.assign(parameters, imageAdvancedParameters(parameters.imageOptions as string, profile));
-        if (profile.kind === "resolution-1k" || profile.kind === "gemini" || profile.kind === "gpt") {
+        if (profile.kind === "resolution-1k" || profile.kind === "resolution-8k" || profile.kind === "resolution-4k" || profile.kind === "gemini" || profile.kind === "gpt") {
             parameters.resolution = values.quality || "1k";
             delete parameters.quality;
         }
@@ -61,7 +61,7 @@ export function promptImageSettings(parameters: Record<string, unknown>, model: 
         if (value !== undefined && value !== null && value !== "") options[field.key] = typeof value === "object" ? JSON.stringify(value) : String(value);
     }
     if (profile.resolutions.length && !profile.resolutions.includes(options.resolution || "")) options.resolution = "1k";
-    const usesResolution = profile.kind === "resolution-1k" || profile.kind === "gemini" || profile.kind === "gpt";
+    const usesResolution = profile.kind === "resolution-1k" || profile.kind === "resolution-8k" || profile.kind === "resolution-4k" || profile.kind === "gemini" || profile.kind === "gpt";
     const normalized = normalizeImageModelSettings({
         size: typeof parameters.size === "string" ? parameters.size : "auto",
         quality: String((usesResolution ? parameters.resolution : undefined) ?? parameters.quality ?? (usesResolution ? "1k" : "auto")),
