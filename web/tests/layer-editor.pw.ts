@@ -45,6 +45,7 @@ test("same geometry renders preview and PNG with alpha, original byte hash retai
 test("selection, drag, resize, keyboard movement, ordering, visibility, reset and persistence", async ({ page }) => {
     const errors = await open(page);
     await page.getByRole("button", { name: "蓝色方块 已保存", exact: true }).click();
+    await expect(page.getByRole("complementary", { name: "图层设置" }).getByText(/拉右下角等比缩放/)).toBeInViewport();
     await expect(page.getByText("精确调整", { exact: true })).toHaveCount(0);
     await expect(page.getByRole("spinbutton")).toHaveCount(0);
     const layerSize = await layer(page, 1);

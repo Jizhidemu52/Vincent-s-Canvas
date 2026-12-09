@@ -156,7 +156,7 @@ const enLayerStudio: Record<string, string> = {
     "底图原件或尺寸尚未就绪，未猜测画布尺寸。可查询原任务后继续。": "The base original or its dimensions are not ready. Canvas dimensions have not been guessed. Check the original task to continue.",
     "等待底图尺寸": "Waiting for base dimensions",
     " · 预览更新中": " · Updating preview",
-    "拖动移动 · 角点缩放 · 方向键微调": "Drag to move · Resize from a corner · Arrow keys to nudge",
+    "在图上点选对象，拖动移动，拉右下角等比缩放。点眼睛显示或隐藏图层。": "Click an object to select it. Drag it to move, or drag its bottom-right corner to resize. Click the eye to show or hide a layer.",
     "当前预览有 {count} 个图层未显示。编辑已保留。": "{count} layers are missing from this preview. Your edits are preserved.",
     "：": ": ",
     "重新读取已保存原件": "Reload saved originals",

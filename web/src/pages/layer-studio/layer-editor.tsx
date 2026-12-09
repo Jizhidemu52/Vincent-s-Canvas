@@ -354,7 +354,7 @@ function SessionEditor({ document: result, value, onChange, onRefresh, onResume,
                     <button type="submit" disabled={busy || !objectPrompt.trim()}><Sparkles size={15} aria-hidden />{t("打开改图草稿")}</button>
                 </form>}
             </div>}
-            <footer className="layer-editor-canvas-status"><span>{group?.size ? `${group.size.width} × ${group.size.height} px` : t("等待底图尺寸")}{rendering ? t(" · 预览更新中") : ""}</span><span>{t("拖动移动 · 角点缩放 · 方向键微调")}</span></footer>
+            <footer className="layer-editor-canvas-status">{group?.size ? `${group.size.width} × ${group.size.height} px` : t("等待底图尺寸")}{rendering ? t(" · 预览更新中") : ""}</footer>
             {(renderIssues.length > 0 || savedCount < result.expectedOutputCount) && <div className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm text-destructive" aria-label={t("图片保存状态")}>
                 <p>{savedCount < result.expectedOutputCount ? t(result.status === "persisting" ? "正在保存图片（{saved}/{total}）" : "部分图片保存失败（{saved}/{total}）", { saved: savedCount, total: result.expectedOutputCount }) : t("图片预览加载失败")}</p>
                 <div className="layer-editor-actions">
@@ -364,6 +364,7 @@ function SessionEditor({ document: result, value, onChange, onRefresh, onResume,
                 </div>
             </div>}
         </div><aside className="layer-editor-sidebar" aria-label={t("图层设置")}><h4>{t("图层 ")}<span>{group?.items.length || 0}</span></h4>
+            <p className="layer-editor-usage">{t("在图上点选对象，拖动移动，拉右下角等比缩放。点眼睛显示或隐藏图层。")}</p>
             <div className="layer-editor-list" role="list" aria-label={t("图层列表，最上方在最前景")}>{group && orderedLayerStudioItems(group, edit).reverse().map(item => {
                 const layer = edit.layers.find(candidate => candidate.index === item.index);
                 const thumbnail = media?.thumbnail(layerStudioEditedItem(item, layer?.replacement));

@@ -313,10 +313,6 @@
     accent-color: var(--le-selection);
 }
 .layer-editor-canvas-status {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    gap: 8px;
     color: var(--le-stage-muted);
     font-size: 12px;
     margin-top: 12px;
@@ -330,7 +326,11 @@
 .layer-editor-sidebar > h4 {
     display: flex;
     justify-content: space-between;
-    margin-bottom: 12px;
+}
+.layer-editor-sidebar > .layer-editor-usage {
+    margin: 4px 0 10px;
+    color: var(--le-muted);
+    font-size: 13px;
 }
 .layer-editor-sidebar > h4 span {
     color: var(--le-muted);
