@@ -1,9 +1,6 @@
-import { imageToDataUrl } from "@/services/image-storage";
-import type { ReferenceImage } from "@/types/image";
-
 /** Inspect alpha only. Never replace, flatten or re-encode the source file. */
-export async function imageHasTransparency(reference: ReferenceImage) {
-    const response = await fetch(await imageToDataUrl(reference));
+export async function imageHasTransparency(dataUrl: string, signal?: AbortSignal) {
+    const response = await fetch(dataUrl, { signal });
     if (!response.ok) throw new Error(`参考图读取失败（${response.status}）`);
     const image = await createImageBitmap(await response.blob());
     try {

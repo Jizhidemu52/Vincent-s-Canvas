@@ -1132,7 +1132,7 @@ export function CanvasDesignDiscussion({ projectId, writable, getCanvasCenter, o
                     </section>
                 )}
             </div>
-            {notice && (
+            {(visible || expanded) && notice && (
                 <div className="dd-notice" role="status">
                     <span>{notice}</span>
                     <button aria-label="关闭设计讨论提示" onClick={() => setNotice("")}>

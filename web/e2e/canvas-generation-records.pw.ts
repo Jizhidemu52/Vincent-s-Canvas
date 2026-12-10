@@ -487,6 +487,29 @@ test("continue and E only prepare A as a draft reference; delayed quick generati
     expect(api.submissions).toHaveLength(1); expect(api.batchSubmissions).toEqual([]);
 });
 
+test("continuing from a result retries only its original-asset read after a browser network error", async ({ page, api }) => {
+    await scene(page, api);
+    await select(page, "result-a");
+    await panel(page).getByRole("button", { name: "基于此图继续", exact: true }).click();
+    await assertReferencePreview(page, "a");
+    await editor(page).fill("沿用这一版，只调整袖口");
+    await assertNoGeneration(api);
+
+    let originalReads = 0;
+    await page.route(`**${assetUrl("a")}`, async route => {
+        if (route.request().method() === "GET" && route.request().resourceType() === "fetch" && ++originalReads === 1) {
+            await route.abort("failed");
+            return;
+        }
+        await route.fallback();
+    });
+    await panel(page).getByRole("button", { name: /^生成修改图/ }).click();
+    await expect.poll(() => api.submissions.length).toBe(1);
+    expect(originalReads).toBe(2);
+    assertSubmittedReference(api, "a");
+    expect(api.batchSubmissions).toEqual([]);
+});
+
 test("record controls remain usable in both languages and themes without changing the archive", async ({ page, api }, info) => {
     const displayPrompt = "Exact archived prompt A\nPreserve the original silhouette; final compiled content / 100%";
     for (const [source, translated] of [[FINAL, displayPrompt], [INPUT, "A original user input"], ["生成档案隔离验收", "Generation archive isolated acceptance"], ["原始参考.png", "Original reference.png"]]) {

@@ -6,6 +6,7 @@ import { expect, test } from "bun:test";
 import { disposeProviderResults } from "../src/media-result-file";
 import ts from "typescript";
 import { queueScore } from "../src/tasks";
+import { readProviderSubmissionDiagnostics } from "../src/provider-submission-transport";
 import { renewTaskLease, TaskExecutionLost } from "../src/model-concurrency";
 import { ProviderSubmissionRejected, isDefinitiveSubmissionRejection, submissionWasNotSent } from "../src/provider-submission-policy";
 import { VideoProviderFailure, VideoSubmissionClaimLost, VideoTaskPending } from "../src/media-runtime";
@@ -256,15 +257,26 @@ test("only a submission 429 can request bounded backoff and Retry-After is a min
   for (const status of [401, 408, 409, 503]) expect(delay("5", 1, status)).toBeNull();
 });
 
-test.skipIf(!process.env.PGLITE_RUNTIME_PATH)("worker rate limit backoff keeps one reservation through overlapping claims, eventual success or exhaustion", async () => {
+test.skipIf(!process.env.PGLITE_RUNTIME_PATH)("worker rejected or safely unsent backoff keeps one reservation through overlapping claims, eventual success or exhaustion", async () => {
   const fixture = await createIsolatedPostgres();
   const { db } = fixture;
   try {
     const user = randomUUID();
     await db.query("INSERT INTO users(id,username,display_name) VALUES($1,$2,'429 fixture')", [user, user]);
-    for (const succeeds of [true, false]) {
+    const cases = [
+      { mode: "rateLimit", succeeds: true },
+      { mode: "rateLimit", succeeds: false },
+      { mode: "PROVIDER_CIRCUIT_OPEN", succeeds: true },
+      { mode: "PROVIDER_CONNECT_TIMEOUT", succeeds: false },
+      { mode: "ambiguous", succeeds: false },
+    ];
+    const provider = randomUUID(), model = randomUUID();
+    await db.query("INSERT INTO providers(id,name,protocol,base_url) VALUES($1,'Retry fixture','apimart','https://provider.invalid/v1')", [provider]);
+    await db.query("INSERT INTO model_configs(id,provider_id,name,model_id) VALUES($1,$2,'Retry model','gemini-nano-banana-3')", [model, provider]);
+    for (const { mode, succeeds } of cases) {
+      const limitRejection = mode === "rateLimit";
       const id = randomUUID();
-      await db.query("INSERT INTO tasks(id,request_id,user_id,project_id,operation_type,prompt) VALUES($1,$2,$3,'fixture','image_generation','fixture')", [id,id,user]);
+      await db.query("INSERT INTO tasks(id,request_id,user_id,project_id,operation_type,prompt,model_config_id) VALUES($1,$2,$3,'fixture','image_generation','fixture',$4)", [id,id,user,model]);
       await db.query(`INSERT INTO credit_reservations(request_id,user_id,operation_type,quantity,credits,rmb_cost,price_snapshot,status)
         VALUES($1,$2,'image_generation',1,0,0,'{"billingDisabled":true}','held')`, [id,user]);
       let posts = 0;
@@ -273,18 +285,30 @@ test.skipIf(!process.env.PGLITE_RUNTIME_PATH)("worker rate limit backoff keeps o
         acquireModelLease: async () => ({}), releaseModelLease: async () => {}, startTaskLeaseHeartbeat: () => ({ assertOwned() {}, stop() {} }),
         createGenerationTiming: () => ({ measure: (_stage: string, run: () => unknown) => run(), finish() {} }),
         queueScore, scheduleQueuedTask: async () => {}, canAutomaticallyRetryTask: () => false, disposeProviderResults,
-        ProviderSubmissionRejected, isDefinitiveSubmissionRejection, submissionWasNotSent, readProviderSubmissionDiagnostics: () => null,
-        VideoSubmissionClaimLost, TaskExecutionLost, VideoTaskPending, ApiMartImageTaskPending, WorkflowTaskPending, VideoProviderFailure, ApiMartImageProviderFailure,
+        ProviderSubmissionRejected, isDefinitiveSubmissionRejection, submissionWasNotSent, readProviderSubmissionDiagnostics,
+        VideoSubmissionClaimLost, TaskExecutionLost, VideoTaskPending, ApiMartImageTaskPending, WorkflowTaskPending, VideoProviderFailure, ApiMartImageProviderFailure, pauseOwnedTask,
         executeProvider: async (task: unknown) => {
           await worker.claimProviderSubmission(task);
-          if (++posts < 3 || !succeeds) await worker.assertProviderSubmissionResponse(new Response(null, { status: 429, headers: { "Retry-After": "60" } }), "fixture");
+          if (++posts < 3 || !succeeds) {
+            if (limitRejection) await worker.assertProviderSubmissionResponse(new Response(null, { status: 429, headers: { "Retry-After": "60" } }), "fixture");
+            else throw Object.assign(new Error("transport fixture"), {
+              code: mode === "ambiguous" ? "ABORT_ERR" : mode, phase: mode === "ambiguous" ? "http_started" : "initial_tls",
+            });
+          }
           return [{ bytes: Buffer.from("fixture"), mimeType: "image/png" }];
         },
         storeResults: async () => ["/fixture.png"],
       });
       const state = async () => (await db.query(`SELECT t.status,t.attempts,t.upstream_submission_started_at,
-        t.available_at>now()+interval '55 seconds' AS delayed,r.status AS reservation
-        FROM tasks t JOIN credit_reservations r USING(request_id) WHERE t.id=$1`, [id])).rows[0];
+        t.available_at>now()+($2::int * interval '1 second') AS delayed,r.status AS reservation
+        FROM tasks t JOIN credit_reservations r USING(request_id) WHERE t.id=$1`, [id, limitRejection ? 55 : 23])).rows[0];
+      if (mode === "ambiguous") {
+        await worker.runTask(id);
+        await worker.runTask(id);
+        expect(posts).toBe(1);
+        expect(await state()).toMatchObject({ status: "paused", attempts: 1, reservation: "held" });
+        continue;
+      }
       for (const attempt of [1, 2]) {
         await Promise.all([worker.runTask(id), worker.runTask(id)]);
         expect(posts).toBe(attempt);

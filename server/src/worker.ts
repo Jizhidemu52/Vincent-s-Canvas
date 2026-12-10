@@ -261,6 +261,14 @@ async function runTask(taskId: string) {
       ? "图片助手任务未完成，请查询任务状态；服务端已隐藏上游内部详情。"
       : error instanceof Error ? error.message.slice(0, 2_000) : "任务执行失败";
     const rejectedDelay = error instanceof ProviderSubmissionRejected ? error.retryDelay(task.attempts) : null;
+    const unsentImageSubmission = task.protocol === "apimart" && !task.workflow_config_id
+      && (task.operation_type === "image_generation" || task.operation_type === "inpaint" || task.operation_type === "batch_image")
+      && task.upstream_submission_started_at && !task.upstream_task_id && !task.upstream_result_document && task.repair_attempts === 0
+      && transportDiagnostics?.phase === "initial_tls"
+      && (transportDiagnostics.code === "PROVIDER_CIRCUIT_OPEN" || transportDiagnostics.code === "PROVIDER_CONNECT_TIMEOUT");
+    const unsentDelay = unsentImageSubmission && task.attempts < 3
+      ? 25_000 * 2 ** (task.attempts - 1) + Number.parseInt(task.id.slice(0, 4), 16) % 5000 : null;
+    const submissionDelay = rejectedDelay ?? unsentDelay;
     if (providerProducedResult || (task.upstream_result_document && "kind" in task.upstream_result_document && task.upstream_result_document.kind === "sync-result") || error instanceof RecraftOutputInvalid || task.paused_kind === "result_repair" || (error instanceof Error && "code" in error && error.code === "RESULT_DOWNLOAD_FAILED")) {
       const decision = layerOutputLimitFailure || error instanceof RecraftOutputInvalid ? { kind: "needs_review" as const, code: "RESULT_OUTPUT_INVALID" } : classifyResultFailure(error, isSeedream55);
       if (decision.code === "STORAGE_ENOSPC") console.error(JSON.stringify({ event: "worker.result_storage_full", taskId: task.id }));
@@ -287,9 +295,10 @@ async function runTask(taskId: string) {
       await pauseOwnedTask(db, task, { kind, code: kind === "submission_unknown" ? "SUBMISSION_UNKNOWN" : kind === "awaiting_query" ? "UPSTREAM_QUERY_PENDING" : kind === "needs_review" ? "INVALID_UPSTREAM_RECEIPT" : "RESULT_DOWNLOAD_FAILED" },
         kind === "result_repair" ? `${reason}；视频上游结果已保存，可恢复原任务继续下载和保存，不会重新生成。` : reason, config.RESULT_REPAIR_MAX_ATTEMPTS);
       outcome = "paused";
-    } else if (rejectedDelay !== null) {
+    } else if (submissionDelay !== null) {
       await releaseModelLease(db, cache, modelLease);
-      await deferTask(task, rejectedDelay, "rejected_submission", "上游提交限流，原任务等待自动重试");
+      await deferTask(task, submissionDelay, "rejected_submission",
+        rejectedDelay !== null ? "上游提交限流，原任务等待自动重试" : "模型服务暂时无法连接，原任务等待自动重试");
       outcome = "retry";
     } else if (canAutomaticallyRetryTask(task.operation_type, task.upstream_submission_started_at, task.attempts)) {
       await releaseModelLease(db, cache, modelLease);

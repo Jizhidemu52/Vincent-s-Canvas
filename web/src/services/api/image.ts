@@ -128,9 +128,11 @@ export async function requestEdit(config: AiConfig, prompt: string, references: 
     const markup = profile.supportsMarkup ? imageMarkupReference(config.imageOptions) : undefined;
     // Structured artwork scenes resolve their background on the server, including direct API callers.
     const serverBackground = options?.promptInput && ["pattern-extract", "pattern-colorway"].includes(options.promptInput.scene);
-    const transparent = !serverBackground && !markup && (profile.kind === "standard" || profile.kind === "quality-resolution") && references.length === 1 && !mask
-        && !profile.defaultBackground && !imageOptions.background && !imageOptions.output_format
-        && await import("@/lib/image-alpha").then(module => module.imageHasTransparency(references[0]!));
+    const inspectTransparency = !serverBackground && !markup && (profile.kind === "standard" || profile.kind === "quality-resolution") && references.length === 1 && !mask
+        && !profile.defaultBackground && !imageOptions.background && !imageOptions.output_format;
+    const firstReferenceDataUrl = inspectTransparency ? await readGenerationReferenceDataUrl(references[0]!, options?.signal) : undefined;
+    const transparent = firstReferenceDataUrl
+        ? await import("@/lib/image-alpha").then(module => module.imageHasTransparency(firstReferenceDataUrl, options?.signal)) : false;
     options?.signal?.throwIfAborted();
     return requestQueuedImages({
         resolvedModel: resolved.model,
@@ -146,6 +148,7 @@ export async function requestEdit(config: AiConfig, prompt: string, references: 
         parameters: { ...imageTaskParameters(config, profile, { mask: Boolean(mask), referenceCount: references.length }), ...(transparent ? { background: "transparent", output_format: "png" } : {}), ...imageAgentGenerationParameters(options), ...nanoBananaQuickRequest(options?.nanoBananaQuickAction) },
         draft: { ...generationDraftInput({ ...config, ...normalizeImageModelSettings(config, profile) }, options?.promptInput?.userText ?? prompt), ...(mask ? { maskReferenceIndex: references.length } : {}), ...(markup ? { markupReferenceIndex: references.length } : {}) },
         references: [...references, ...(mask ? [mask] : []), ...(markup ? [markup] : [])],
+        firstReferenceDataUrl,
         requestId: options?.requestId,
         signal: options?.signal,
         cancelOnAbort: options?.cancelOnAbort,

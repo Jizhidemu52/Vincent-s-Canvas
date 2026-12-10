@@ -760,6 +760,26 @@ describe("canvas design discussion async ownership", () => {
         }
     });
 
+    test("discussion reference limits stay hidden during ordinary canvas work", async () => {
+        const imageNodes = Array.from({ length: 5 }, (_, index) => ({
+            id: `result-${index}`, title: `Result ${index}`, type: "image", metadata: { content: resultUrl },
+        }));
+        const subject = harness({ nodes: imageNodes });
+        try {
+            await subject.settle();
+            subject.select(imageNodes.map((node) => node.id));
+            let tree = await subject.settle();
+            expect(subject.panel().visible).toBe(false);
+            expect(tree.some((element) => element.props.className === "dd-notice")).toBe(false);
+            tree.find((element) => element.props["aria-label"] === "打开设计讨论")!.props.onClick();
+            tree = await subject.settle();
+            expect(tree.some((element) => element.props.className === "dd-notice")).toBe(true);
+            expect(subject.panel().session.references).toEqual([]);
+        } finally {
+            subject.dispose();
+        }
+    });
+
     test("restored canvas selection does not replace saved references, but a new selection still imports", async () => {
         const references = ["source-a", "source-b"].map((id) => ({ id, title: id, image: resultUrl }));
         const resultNodes = ["result-a", "result-b", "result-c"].map((id) => ({

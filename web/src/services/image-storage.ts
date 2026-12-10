@@ -93,11 +93,12 @@ export async function setImageBlob(storageKey: string, blob: Blob) {
     return url;
 }
 
-export async function imageToDataUrl(image: { url?: string; dataUrl?: string; storageKey?: string }, resolveUrl = resolveImageUrl) {
+export async function imageToDataUrl(image: { url?: string; dataUrl?: string; storageKey?: string }, resolveUrl = resolveImageUrl, signal?: AbortSignal) {
     // Persisted files are authoritative: dataUrl may be an object URL from an earlier page load.
     const url = await resolveUrl(image.storageKey, image.dataUrl || image.url || "");
+    signal?.throwIfAborted();
     if (!url || url.startsWith("data:")) return url;
-    const response = await fetch(url);
+    const response = await fetch(url, { signal });
     if (!response.ok) throw new Error(`参考图读取失败（${response.status}），请重新添加图片`);
     return blobToDataUrl(await response.blob());
 }

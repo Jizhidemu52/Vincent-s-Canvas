@@ -160,7 +160,7 @@ export function createImageTaskRequests(input: {
     } satisfies Omit<TaskSubmission, "promptInput" | "prompt"> & { prompt?: string; promptInput?: PromptInputData }));
 }
 
-export async function requestQueuedImages(input: { quickImageAction?: QuickImageAction; modelId: string; resolvedModel?: PublicModel; prompt: string; promptInput?: PromptInputData; onOriginalPrompt?: () => void; onOptimizing?: () => void; onCompiled?: (prompt: string, optimized: boolean, submittedPrompt?: string) => void; count: number; operationType: ImageOperationType; tool?: string; parameters?: Record<string, unknown>; draft?: GenerationDraftInput; references?: ReferenceImage[]; requestId?: string; signal?: AbortSignal; cancelOnAbort?: () => boolean; onSubmissionStarted?: () => void | Promise<void>; onSubmitted?: (taskIds: string[]) => void | Promise<void> }) {
+export async function requestQueuedImages(input: { quickImageAction?: QuickImageAction; modelId: string; resolvedModel?: PublicModel; prompt: string; promptInput?: PromptInputData; onOriginalPrompt?: () => void; onOptimizing?: () => void; onCompiled?: (prompt: string, optimized: boolean, submittedPrompt?: string) => void; count: number; operationType: ImageOperationType; tool?: string; parameters?: Record<string, unknown>; draft?: GenerationDraftInput; references?: ReferenceImage[]; firstReferenceDataUrl?: string; requestId?: string; signal?: AbortSignal; cancelOnAbort?: () => boolean; onSubmissionStarted?: () => void | Promise<void>; onSubmitted?: (taskIds: string[]) => void | Promise<void> }) {
     input.signal?.throwIfAborted();
     const ownerId = useUserStore.getState().user?.id;
     if (!ownerId) throw new Error("当前账号不可用");
@@ -179,7 +179,7 @@ export async function requestQueuedImages(input: { quickImageAction?: QuickImage
     const archivedReferences: ArchivedReference[] = [];
     for (const [referenceIndex, reference] of (input.references || []).entries()) {
         input.signal?.throwIfAborted();
-        const dataUrl = await readGenerationReferenceDataUrl(reference, input.signal);
+        const dataUrl = (referenceIndex === 0 ? input.firstReferenceDataUrl : undefined) ?? await readGenerationReferenceDataUrl(reference, input.signal);
         input.signal?.throwIfAborted();
         const original = dataUrlToFile({ ...reference, dataUrl });
         input.signal?.throwIfAborted();
@@ -739,14 +739,23 @@ async function uploadReferenceBytes(reference: ReferenceImage, file: File, hash:
 export async function readGenerationReferenceDataUrl(reference: ReferenceImage, signal?: AbortSignal) {
     signal?.throwIfAborted();
     try {
-        const dataUrl = await imageToDataUrl(reference);
+        const dataUrl = await imageToDataUrl(reference, undefined, signal);
         signal?.throwIfAborted();
         if (!dataUrl) throw new Error("原参考图没有可读取的原始文件，请重新导入原文件；尚未提交生成。");
         return dataUrl;
     } catch (error) {
         signal?.throwIfAborted();
         const assetId = reference.sourceAssetId || (reference.dataUrl || reference.url || "").match(/^\/api\/assets\/([\w-]+)\/content(?:\?[^#]*)?$/)?.[1];
-        if (assetId) await assertServerAssetContent(assetId, signal);
-        throw error;
+        if (!assetId) throw error;
+        await assertServerAssetContent(assetId, signal);
+        if (!(error instanceof TypeError)) throw error;
+        try {
+            const dataUrl = await imageToDataUrl({ url: `/api/assets/${encodeURIComponent(assetId)}/content` }, undefined, signal);
+            signal?.throwIfAborted();
+            return dataUrl;
+        } catch (retryError) {
+            signal?.throwIfAborted();
+            throw new Error("原参考图暂时读取失败。尚未提交生成，请稍后重试。", { cause: retryError });
+        }
     }
 }

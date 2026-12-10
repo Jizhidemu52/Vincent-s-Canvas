@@ -122,6 +122,48 @@ test("a storage timeout is not a missing object", async () => {
     await expect(assertServerAssetContent("source")).rejects.toMatchObject({ code: "ASSET_STORAGE_UNAVAILABLE" });
 });
 
+test("a rejected read of an existing canvas reference can recover using the exact cloud original", async () => {
+    const assetId = "a0000000-0000-4000-8000-000000000001";
+    const url = `/api/assets/${assetId}/content`;
+    const calls: string[] = [];
+    const fileReader = globalThis.FileReader;
+    class Reader {
+        result = "";
+        onload?: () => void;
+        async readAsDataURL(blob: Blob) {
+            this.result = `data:${blob.type};base64,${Buffer.from(await blob.arrayBuffer()).toString("base64")}`;
+            this.onload?.();
+        }
+    }
+    globalThis.FileReader = Reader as unknown as typeof FileReader;
+    globalThis.fetch = (async (input, init) => {
+        expect(input).toBe(url);
+        calls.push(init?.method || "GET");
+        if (calls.length === 1) throw new TypeError("Failed to fetch");
+        return init?.method === "HEAD" ? new Response(null) : new Response(file);
+    }) as typeof fetch;
+    try {
+        expect(await readGenerationReferenceDataUrl({ ...reference, dataUrl: url })).toBe("data:image/png;base64,c2FtZSBieXRlcw==");
+        expect(calls).toEqual(["GET", "HEAD", "GET"]);
+    } finally {
+        globalThis.FileReader = fileReader;
+    }
+});
+
+test("a failed cloud re-read gives actionable feedback before a generation request exists", async () => {
+    const assetId = "a0000000-0000-4000-8000-000000000002";
+    const path = `/api/assets/${assetId}/content`;
+    const calls: string[] = [];
+    globalThis.fetch = (async (input, init) => {
+        expect(input).toBe(path);
+        calls.push(init?.method || "GET");
+        if (init?.method === "HEAD") return new Response(null);
+        throw new TypeError("Failed to fetch");
+    }) as typeof fetch;
+    await expect(readGenerationReferenceDataUrl({ ...reference, dataUrl: path })).rejects.toThrow("尚未提交生成");
+    expect(calls).toEqual(["GET", "HEAD", "GET"]);
+});
+
 test("missing local bytes and a proven missing object stop without any upload", async () => {
     const calls: string[] = [];
     globalThis.fetch = (async (input, init) => { calls.push(`${init?.method || "GET"} ${input}`); return new Response(null, { status: 404, headers: { "X-Canvas-Asset-Error": "ASSET_OBJECT_MISSING" } }); }) as typeof fetch;
