@@ -65,6 +65,16 @@ describe("shared persisted conversation image semantics", () => {
     expect(() => compile(edit({ references: [{ versionId: base.id, role: "color", instruction: "配色" }] }))).toThrow();
     expect(() => compile(edit({ references: refs.map(ref => ({ versionId: ref.id, role: "color", instruction: "配色" })) }))).toThrow();
   });
+  test("an output count followed by a bare aspect ratio does not masquerade as a garment quantity", () => {
+    const base = version(1);
+    const plan = edit({ changes: [{ kind: "set", target: "深棕色拼片", instruction: "改为深森林绿（#234D3A）。" }],
+      outputIntent: { purpose: "standard", complexity: "low", sizeMode: "aspect_ratio", explicitPreferences: { size: "1:1" } } });
+    const compile = (userText: string) => compileConversationImagePrompt({ plan, versions: [base], base,
+      sourceState: base.requestedState, sourceStateVersion: base, turnId: randomUUID(), userText });
+    expect(compile("只把深棕色拼片改为深森林绿（#234D3A），保留针织纹理。输出 1 张，1:1。").prompt).toContain("#234D3A");
+    expect(() => compile("输出 1 张，1:1，保留 1 颗纽扣。")).toThrow("数量");
+    expect(() => compile("输出 1 张，1:1罗纹保持不变。")).toThrow("数量");
+  });
   test("output count wording does not block a persisted-plan edit of the current version", () => {
     const original = version(1), current = version(2, original, original);
     const preserve = ["保留原来的圆领、版型、袖长和针织纹理", "保持白底、单件、正面商品图", "不加条纹、印花、文字或 Logo"];
