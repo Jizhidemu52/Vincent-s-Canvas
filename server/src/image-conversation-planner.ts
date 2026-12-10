@@ -471,7 +471,6 @@ export async function prepareImageConversationPlanner(
     const actor = { ...input.actor };
     const requestId = input.requestId;
     const usageInput: ResponseInput[] = [{ role: "user", content: profile.context.currentUserText }];
-    const providerImages = input.providerImages;
     const features = deploymentFeatures(config);
     const encryptionKey = config.PROVIDER_ENCRYPTION_KEY;
     const currentExecution = await resolveToolExecution(db, { operationType: "chat", toolKey: execution.toolKey });
@@ -479,6 +478,7 @@ export async function prepareImageConversationPlanner(
         plannerInvalid("PLANNER_BINDING_CHANGED", "会话规划模型或计费绑定已变化，未发送模型请求", 409);
     const modelBinding = await readToolConfiguration(db, chatModelBindingKey(execution.toolKey));
     const model = await readPlannerModel(db, execution.modelConfigId);
+    const providerImages = model.protocol === "apimart" ? undefined : input.providerImages;
     const fingerprint = modelFingerprint(model);
     const credentials = plannerCredentials(model, encryptionKey);
     let invoked = false;

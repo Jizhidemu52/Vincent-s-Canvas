@@ -5,6 +5,7 @@ import express from "express";
 import type { AppConfig } from "../../src/config";
 import type { SessionUser } from "../../src/types";
 import { encryptSecret } from "../../src/security";
+import { ProviderChatImageAccess } from "../../src/provider-chat-images";
 import { resolveToolExecution } from "../../src/tool-configuration";
 import { IMAGE_CONVERSATION_PLANNER_MODEL_ID, IMAGE_CONVERSATION_HISTORY_TOOL, prepareImageConversationPlanner, type ImageConversationPlannerInput } from "../../src/image-conversation-planner";
 import { createConversationPostgres as createIsolatedPostgres, conversationDatabaseMode } from "../helpers/conversation-postgres";
@@ -76,11 +77,11 @@ integration("isolated image conversation planner billing and loopback provider",
       creditBalance: balance, creditLimit: balance, monthlyCreditLimit: balance, temporaryCreditAdjustment: 0,
       creditPeriodStart: "2026-01-01T00:00:00Z", creditResetAt: "2099-01-01T00:00:00Z" };
   }
-  async function prepare(options: { toolKey?: "gpt-chat" | "canvas-chat" | "canvas-design-chat"; user?: Awaited<ReturnType<typeof actor>>; requestId?: string; lookupHistory?: ImageConversationPlannerInput["lookupHistory"] } = {}) {
+  async function prepare(options: { toolKey?: "gpt-chat" | "canvas-chat" | "canvas-design-chat"; user?: Awaited<ReturnType<typeof actor>>; requestId?: string; lookupHistory?: ImageConversationPlannerInput["lookupHistory"]; providerImages?: ProviderChatImageAccess } = {}) {
     const user = options.user ?? await actor();
     const requestId = options.requestId ?? `ic:${randomUUID()}:planner:1`;
     const execution = await resolveToolExecution(fixture.db, { operationType: "chat", toolKey: options.toolKey ?? "gpt-chat" });
-    const prepared = await prepareImageConversationPlanner(fixture.db, config, { actor: user, requestId, execution, context: plannerContext(), input: plannerMessages(), lookupHistory: options.lookupHistory });
+    const prepared = await prepareImageConversationPlanner(fixture.db, config, { actor: user, requestId, execution, context: plannerContext(), input: plannerMessages(), lookupHistory: options.lookupHistory, providerImages: options.providerImages });
     return { prepared, user, execution, requestId, reservationId: `chat:${user.id}:${requestId}` };
   }
   const balance = async (id: string) => (await row("SELECT credit_balance FROM users WHERE id=$1", [id])).credit_balance;
@@ -103,7 +104,11 @@ integration("isolated image conversation planner billing and loopback provider",
 
   test("one bounded history lookup supplies real pixels and stable IDs before the final plan with one logical billing reservation", async () => {
     mode = "lookup";
-    const lookup = lookupFixture(), current = await prepare({ lookupHistory: lookup.lookupHistory });
+    const previewCacheAccess = () => { throw new Error("APIMart planner must send its existing inline preview"); };
+    const providerImages = new ProviderChatImageAccess(fixture.db, {
+      get: previewCacheAccess, set: previewCacheAccess, del: previewCacheAccess,
+    });
+    const lookup = lookupFixture(), current = await prepare({ lookupHistory: lookup.lookupHistory, providerImages });
     expect(await current.prepared.run()).toEqual(plannerEdit());
     expect(calls).toBe(2);
     expect(lookup.selections).toEqual([{ versionIds: [plannerIds.original], imageNos: [] }]);
@@ -111,6 +116,7 @@ integration("isolated image conversation planner billing and loopback provider",
     expect(requests.map(request => request.path)).toEqual(["/responses", "/responses"]);
     expect(requests[0]!.body).toMatchObject({ tool_choice: "required" });
     expect(requests[0]!.body.tools).toHaveLength(2);
+    expect(JSON.stringify(requests[0]!.body.input)).toContain("data:image/png;base64,");
     expect(requests[1]!.body.input).toContainEqual({ type: "function_call", call_id: "history-1", name: IMAGE_CONVERSATION_HISTORY_TOOL, arguments: JSON.stringify({ versionIds: [plannerIds.original] }) });
     const lookupOutput = requests[1]!.body.input.find((item: any) => item.type === "function_call_output" && item.call_id === "history-1");
     expect(lookupOutput).toBeDefined();
