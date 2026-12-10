@@ -263,7 +263,7 @@ async function runTask(taskId: string) {
     const rejectedDelay = error instanceof ProviderSubmissionRejected ? error.retryDelay(task.attempts) : null;
     const unsentImageSubmission = task.protocol === "apimart" && !task.workflow_config_id
       && (task.operation_type === "image_generation" || task.operation_type === "inpaint" || task.operation_type === "batch_image")
-      && task.upstream_submission_started_at && !task.upstream_task_id && !task.upstream_result_document && task.repair_attempts === 0
+      && !task.upstream_task_id && !task.upstream_result_document && task.repair_attempts === 0
       && transportDiagnostics?.phase === "initial_tls"
       && (transportDiagnostics.code === "PROVIDER_CIRCUIT_OPEN" || transportDiagnostics.code === "PROVIDER_CONNECT_TIMEOUT");
     const unsentDelay = unsentImageSubmission && task.attempts < 3
@@ -297,7 +297,8 @@ async function runTask(taskId: string) {
       outcome = "paused";
     } else if (submissionDelay !== null) {
       await releaseModelLease(db, cache, modelLease);
-      await deferTask(task, submissionDelay, "rejected_submission",
+      const retryMode = rejectedDelay !== null || task.upstream_submission_started_at ? "rejected_submission" : "unsent_preparation";
+      await deferTask(task, submissionDelay, retryMode,
         rejectedDelay !== null ? "上游提交限流，原任务等待自动重试" : "模型服务暂时无法连接，原任务等待自动重试");
       outcome = "retry";
     } else if (canAutomaticallyRetryTask(task.operation_type, task.upstream_submission_started_at, task.attempts)) {
@@ -339,17 +340,18 @@ async function runTask(taskId: string) {
   }
 }
 
-async function deferTask(task: WorkRow, milliseconds: number, mode: "waiting" | "polling" | "rejected_submission", reason: string | null = null, confirmInputDownload = false) {
+async function deferTask(task: WorkRow, milliseconds: number, mode: "waiting" | "polling" | "rejected_submission" | "unsent_preparation", reason: string | null = null, confirmInputDownload = false) {
+  const submissionClaimRequired = mode === "rejected_submission" ? true : mode === "unsent_preparation" ? false : null;
   const changed = await db.query<{ available_at: string }>(
     `UPDATE tasks SET status=$1,available_at=clock_timestamp()+($2::int * interval '1 millisecond'),
         reference_download_recheck_at=CASE WHEN $6 THEN COALESCE(reference_download_recheck_at,clock_timestamp()+($2::int * interval '1 millisecond')) ELSE reference_download_recheck_at END,
-        upstream_submission_started_at=CASE WHEN $7 THEN NULL ELSE upstream_submission_started_at END,
-        upstream_workflow_context=CASE WHEN $7 THEN NULL ELSE upstream_workflow_context END,
+        upstream_submission_started_at=CASE WHEN $7::boolean IS TRUE THEN NULL ELSE upstream_submission_started_at END,
+        upstream_workflow_context=CASE WHEN $7::boolean IS TRUE THEN NULL ELSE upstream_workflow_context END,
         execution_token=NULL,lease_expires_at=NULL,failure_reason=COALESCE($3,failure_reason),updated_at=now()
      WHERE id=$4 AND execution_token=$5 AND status='processing'
-       AND (NOT $7 OR (lease_expires_at>now() AND upstream_submission_started_at IS NOT NULL AND upstream_task_id IS NULL
+       AND ($7::boolean IS NULL OR (lease_expires_at>now() AND (upstream_submission_started_at IS NOT NULL)=$7::boolean AND upstream_task_id IS NULL
          AND upstream_result_document IS NULL AND attempts<3 AND repair_attempts=0)) RETURNING available_at`,
-    [mode === "polling" ? "processing" : "waiting", milliseconds, reason, task.id, task.execution_token, confirmInputDownload, mode === "rejected_submission"],
+    [mode === "polling" ? "processing" : "waiting", milliseconds, reason, task.id, task.execution_token, confirmInputDownload, submissionClaimRequired],
   );
   if (!changed.rows[0]) throw new TaskExecutionLost("任务执行权已改变，不能重新排队");
   const due = new Date(changed.rows[0].available_at).getTime();

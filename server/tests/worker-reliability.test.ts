@@ -268,18 +268,22 @@ test.skipIf(!process.env.PGLITE_RUNTIME_PATH)("worker rejected or safely unsent 
       { mode: "rateLimit", succeeds: false },
       { mode: "PROVIDER_CIRCUIT_OPEN", succeeds: true },
       { mode: "PROVIDER_CONNECT_TIMEOUT", succeeds: false },
+      { mode: "PROVIDER_CONNECT_TIMEOUT", succeeds: true, failsBeforeClaim: true },
+      { mode: "PROVIDER_CIRCUIT_OPEN", succeeds: false, failsBeforeClaim: true },
       { mode: "ambiguous", succeeds: false },
     ];
     const provider = randomUUID(), model = randomUUID();
     await db.query("INSERT INTO providers(id,name,protocol,base_url) VALUES($1,'Retry fixture','apimart','https://provider.invalid/v1')", [provider]);
     await db.query("INSERT INTO model_configs(id,provider_id,name,model_id) VALUES($1,$2,'Retry model','gemini-nano-banana-3')", [model, provider]);
-    for (const { mode, succeeds } of cases) {
+    for (const { mode, succeeds, failsBeforeClaim } of cases) {
       const limitRejection = mode === "rateLimit";
       const id = randomUUID();
-      await db.query("INSERT INTO tasks(id,request_id,user_id,project_id,operation_type,prompt,model_config_id) VALUES($1,$2,$3,'fixture','image_generation','fixture',$4)", [id,id,user,model]);
+      const operation = failsBeforeClaim ? "inpaint" : "image_generation";
+      await db.query("INSERT INTO tasks(id,request_id,user_id,project_id,operation_type,prompt,model_config_id) VALUES($1,$2,$3,'fixture',$4,'fixture',$5)", [id,id,user,operation,model]);
       await db.query(`INSERT INTO credit_reservations(request_id,user_id,operation_type,quantity,credits,rmb_cost,price_snapshot,status)
-        VALUES($1,$2,'image_generation',1,0,0,'{"billingDisabled":true}','held')`, [id,user]);
-      let posts = 0;
+        VALUES($1,$2,$3,1,0,0,'{"billingDisabled":true}','held')`, [id,user,operation]);
+      let attempts = 0;
+      let submissions = 0;
       const worker = productionFunctions(["runTask","deferTask","claimProviderSubmission","assertProviderSubmissionResponse","assertTaskExecution"], {
         randomUUID, db, cache: {}, config: { TASK_MOCK_MODE: "false" }, TASK_LEASE_SECONDS: 180, withTransaction, settleReservation,
         acquireModelLease: async () => ({}), releaseModelLease: async () => {}, startTaskLeaseHeartbeat: () => ({ assertOwned() {}, stop() {} }),
@@ -288,8 +292,12 @@ test.skipIf(!process.env.PGLITE_RUNTIME_PATH)("worker rejected or safely unsent 
         ProviderSubmissionRejected, isDefinitiveSubmissionRejection, submissionWasNotSent, readProviderSubmissionDiagnostics,
         VideoSubmissionClaimLost, TaskExecutionLost, VideoTaskPending, ApiMartImageTaskPending, WorkflowTaskPending, VideoProviderFailure, ApiMartImageProviderFailure, pauseOwnedTask,
         executeProvider: async (task: unknown) => {
-          await worker.claimProviderSubmission(task);
-          if (++posts < 3 || !succeeds) {
+          const fails = ++attempts < 3 || !succeeds;
+          if (!failsBeforeClaim || !fails) {
+            await worker.claimProviderSubmission(task);
+            submissions++;
+          }
+          if (fails) {
             if (limitRejection) await worker.assertProviderSubmissionResponse(new Response(null, { status: 429, headers: { "Retry-After": "60" } }), "fixture");
             else throw Object.assign(new Error("transport fixture"), {
               code: mode === "ambiguous" ? "ABORT_ERR" : mode, phase: mode === "ambiguous" ? "http_started" : "initial_tls",
@@ -305,21 +313,22 @@ test.skipIf(!process.env.PGLITE_RUNTIME_PATH)("worker rejected or safely unsent 
       if (mode === "ambiguous") {
         await worker.runTask(id);
         await worker.runTask(id);
-        expect(posts).toBe(1);
+        expect(submissions).toBe(1);
         expect(await state()).toMatchObject({ status: "paused", attempts: 1, reservation: "held" });
         continue;
       }
       for (const attempt of [1, 2]) {
         await Promise.all([worker.runTask(id), worker.runTask(id)]);
-        expect(posts).toBe(attempt);
+        expect(attempts).toBe(attempt);
         expect(await state()).toMatchObject({ status: "waiting", attempts: attempt, reservation: "held", delayed: true, upstream_submission_started_at: null });
         await worker.runTask(id);
-        expect(posts).toBe(attempt);
+        expect(attempts).toBe(attempt);
         await db.query("UPDATE tasks SET available_at=now() WHERE id=$1", [id]);
       }
       await Promise.all([worker.runTask(id), worker.runTask(id)]);
       expect(await state()).toMatchObject({ status: succeeds ? "success" : "failed", reservation: succeeds ? "captured" : "released", attempts: 3 });
-      expect(posts).toBe(3);
+      expect(attempts).toBe(3);
+      expect(submissions).toBe(failsBeforeClaim ? Number(succeeds) : 3);
       expect((await db.query("SELECT count(*)::int AS n FROM generation_history WHERE task_id=$1", [id])).rows[0].n).toBe(1);
     }
   } finally { await fixture.close(); }
