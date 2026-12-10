@@ -266,9 +266,15 @@ async function runTask(taskId: string) {
       && !task.upstream_task_id && !task.upstream_result_document && task.repair_attempts === 0
       && transportDiagnostics?.phase === "initial_tls"
       && (transportDiagnostics.code === "PROVIDER_CIRCUIT_OPEN" || transportDiagnostics.code === "PROVIDER_CONNECT_TIMEOUT");
-    const unsentDelay = unsentImageSubmission && task.attempts < 3
-      ? 25_000 * 2 ** (task.attempts - 1) + Number.parseInt(task.id.slice(0, 4), 16) % 5000 : null;
-    const submissionDelay = rejectedDelay ?? unsentDelay;
+    const circuitOpen = unsentImageSubmission && transportDiagnostics?.code === "PROVIDER_CIRCUIT_OPEN";
+    const startedAt = task.started_at ? new Date(task.started_at).getTime() : Number.NaN;
+    const remainingCircuitWait = startedAt + 10 * 60_000 - Date.now();
+    const circuitWait = circuitOpen && remainingCircuitWait > 0;
+    const jitter = Number.parseInt(task.id.slice(0, 4), 16);
+    const unsentDelay = unsentImageSubmission && !circuitOpen && task.attempts < 3
+      ? 25_000 * 2 ** (task.attempts - 1) + jitter % 5_000 : null;
+    const circuitDelay = circuitWait ? Math.min(65_000 + jitter % 20_000, remainingCircuitWait) : null;
+    const submissionDelay = rejectedDelay ?? circuitDelay ?? unsentDelay;
     if (providerProducedResult || (task.upstream_result_document && "kind" in task.upstream_result_document && task.upstream_result_document.kind === "sync-result") || error instanceof RecraftOutputInvalid || task.paused_kind === "result_repair" || (error instanceof Error && "code" in error && error.code === "RESULT_DOWNLOAD_FAILED")) {
       const decision = layerOutputLimitFailure || error instanceof RecraftOutputInvalid ? { kind: "needs_review" as const, code: "RESULT_OUTPUT_INVALID" } : classifyResultFailure(error, isSeedream55);
       if (decision.code === "STORAGE_ENOSPC") console.error(JSON.stringify({ event: "worker.result_storage_full", taskId: task.id }));
@@ -297,7 +303,8 @@ async function runTask(taskId: string) {
       outcome = "paused";
     } else if (submissionDelay !== null) {
       await releaseModelLease(db, cache, modelLease);
-      const retryMode = rejectedDelay !== null || task.upstream_submission_started_at ? "rejected_submission" : "unsent_preparation";
+      const retryMode = circuitWait ? "circuit_wait"
+        : rejectedDelay !== null || task.upstream_submission_started_at ? "rejected_submission" : "unsent_preparation";
       await deferTask(task, submissionDelay, retryMode,
         rejectedDelay !== null ? "上游提交限流，原任务等待自动重试" : "模型服务暂时无法连接，原任务等待自动重试");
       outcome = "retry";
@@ -340,18 +347,22 @@ async function runTask(taskId: string) {
   }
 }
 
-async function deferTask(task: WorkRow, milliseconds: number, mode: "waiting" | "polling" | "rejected_submission" | "unsent_preparation", reason: string | null = null, confirmInputDownload = false) {
-  const submissionClaimRequired = mode === "rejected_submission" ? true : mode === "unsent_preparation" ? false : null;
+async function deferTask(task: WorkRow, milliseconds: number, mode: "waiting" | "polling" | "rejected_submission" | "unsent_preparation" | "circuit_wait", reason: string | null = null, confirmInputDownload = false) {
+  const circuitWait = mode === "circuit_wait";
+  const submissionClaimRequired = circuitWait ? Boolean(task.upstream_submission_started_at)
+    : mode === "rejected_submission" ? true : mode === "unsent_preparation" ? false : null;
   const changed = await db.query<{ available_at: string }>(
     `UPDATE tasks SET status=$1,available_at=clock_timestamp()+($2::int * interval '1 millisecond'),
         reference_download_recheck_at=CASE WHEN $6 THEN COALESCE(reference_download_recheck_at,clock_timestamp()+($2::int * interval '1 millisecond')) ELSE reference_download_recheck_at END,
         upstream_submission_started_at=CASE WHEN $7::boolean IS TRUE THEN NULL ELSE upstream_submission_started_at END,
         upstream_workflow_context=CASE WHEN $7::boolean IS TRUE THEN NULL ELSE upstream_workflow_context END,
+        attempts=attempts-CASE WHEN $8::boolean THEN 1 ELSE 0 END,
         execution_token=NULL,lease_expires_at=NULL,failure_reason=COALESCE($3,failure_reason),updated_at=now()
      WHERE id=$4 AND execution_token=$5 AND status='processing'
        AND ($7::boolean IS NULL OR (lease_expires_at>now() AND (upstream_submission_started_at IS NOT NULL)=$7::boolean AND upstream_task_id IS NULL
-         AND upstream_result_document IS NULL AND attempts<3 AND repair_attempts=0)) RETURNING available_at`,
-    [mode === "polling" ? "processing" : "waiting", milliseconds, reason, task.id, task.execution_token, confirmInputDownload, submissionClaimRequired],
+         AND upstream_result_document IS NULL AND repair_attempts=0
+         AND (($8::boolean AND attempts>0) OR (NOT $8 AND attempts<3)))) RETURNING available_at`,
+    [mode === "polling" ? "processing" : "waiting", milliseconds, reason, task.id, task.execution_token, confirmInputDownload, submissionClaimRequired, circuitWait],
   );
   if (!changed.rows[0]) throw new TaskExecutionLost("任务执行权已改变，不能重新排队");
   const due = new Date(changed.rows[0].available_at).getTime();

@@ -277,6 +277,7 @@ test.skipIf(!process.env.PGLITE_RUNTIME_PATH)("worker rejected or safely unsent 
     await db.query("INSERT INTO model_configs(id,provider_id,name,model_id) VALUES($1,$2,'Retry model','gemini-nano-banana-3')", [model, provider]);
     for (const { mode, succeeds, failsBeforeClaim } of cases) {
       const limitRejection = mode === "rateLimit";
+      const breakerOpen = mode === "PROVIDER_CIRCUIT_OPEN";
       const id = randomUUID();
       const operation = failsBeforeClaim ? "inpaint" : "image_generation";
       await db.query("INSERT INTO tasks(id,request_id,user_id,project_id,operation_type,prompt,model_config_id) VALUES($1,$2,$3,'fixture',$4,'fixture',$5)", [id,id,user,operation,model]);
@@ -309,7 +310,7 @@ test.skipIf(!process.env.PGLITE_RUNTIME_PATH)("worker rejected or safely unsent 
       });
       const state = async () => (await db.query(`SELECT t.status,t.attempts,t.upstream_submission_started_at,
         t.available_at>now()+($2::int * interval '1 second') AS delayed,r.status AS reservation
-        FROM tasks t JOIN credit_reservations r USING(request_id) WHERE t.id=$1`, [id, limitRejection ? 55 : 23])).rows[0];
+        FROM tasks t JOIN credit_reservations r USING(request_id) WHERE t.id=$1`, [id, limitRejection ? 55 : breakerOpen ? 62 : 23])).rows[0];
       if (mode === "ambiguous") {
         await worker.runTask(id);
         await worker.runTask(id);
@@ -320,13 +321,14 @@ test.skipIf(!process.env.PGLITE_RUNTIME_PATH)("worker rejected or safely unsent 
       for (const attempt of [1, 2]) {
         await Promise.all([worker.runTask(id), worker.runTask(id)]);
         expect(attempts).toBe(attempt);
-        expect(await state()).toMatchObject({ status: "waiting", attempts: attempt, reservation: "held", delayed: true, upstream_submission_started_at: null });
+        expect(await state()).toMatchObject({ status: "waiting", attempts: breakerOpen ? 0 : attempt, reservation: "held", delayed: true, upstream_submission_started_at: null });
         await worker.runTask(id);
         expect(attempts).toBe(attempt);
         await db.query("UPDATE tasks SET available_at=now() WHERE id=$1", [id]);
       }
+      if (breakerOpen && !succeeds) await db.query("UPDATE tasks SET started_at=now()-interval '11 minutes' WHERE id=$1", [id]);
       await Promise.all([worker.runTask(id), worker.runTask(id)]);
-      expect(await state()).toMatchObject({ status: succeeds ? "success" : "failed", reservation: succeeds ? "captured" : "released", attempts: 3 });
+      expect(await state()).toMatchObject({ status: succeeds ? "success" : "failed", reservation: succeeds ? "captured" : "released", attempts: breakerOpen ? 1 : 3 });
       expect(attempts).toBe(3);
       expect(submissions).toBe(failsBeforeClaim ? Number(succeeds) : 3);
       expect((await db.query("SELECT count(*)::int AS n FROM generation_history WHERE task_id=$1", [id])).rows[0].n).toBe(1);
