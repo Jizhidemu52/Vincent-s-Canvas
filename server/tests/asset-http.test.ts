@@ -132,6 +132,55 @@ test('batch delete denies an unauthorized member without mutating any authorized
   });
 });
 
+test('thumb distinguishes lost originals from a missing derivative and a temporary storage error', async () => {
+  let sourceMissing = true, storageUnavailable = false, resets = 0, sourceReads = 0;
+  const db = { query: async (sql: string, values: unknown[]) => {
+    if (sql.startsWith("UPDATE assets")) {
+      expect(values).toEqual([id, "original", "missing-thumb"]); resets++;
+      return { rows: [] };
+    }
+    if (values[1] !== 'employee-a') return { rows: [] };
+    return { rows: [{ object_key: "original", thumbnail_key: "missing-thumb", mime_type: "image/png",
+      filename: "原图.png", kind: "image", metadata: {}, thumbnail_attempts: 4, thumbnail_lease_token: null }] };
+  } };
+  const storage = {
+    head: async (key: string) => {
+      if (key === "original") {
+        sourceReads++;
+        if (!sourceMissing) return { ETag: '"original"', ContentLength: png.length };
+      }
+      throw Object.assign(new Error("private storage detail"), { $metadata: { httpStatusCode: storageUnavailable ? 503 : 404 } });
+    },
+    get: async () => ({ ContentLength: png.length, Body: Readable.from([png]) }),
+  };
+  await serve(db, storage, async url => {
+    const href = url + "/api/assets/" + id + "/thumb";
+    const missing = await fetch(href);
+    expect(missing.status).toBe(404);
+    expect(missing.headers.get("x-canvas-asset-error")).toBe("ASSET_OBJECT_MISSING");
+    expect(resets).toBe(0);
+    sourceMissing = false;
+    const reads = sourceReads;
+    const scoped = await fetch(href + "?usageUserId=" + id + "&usageTaskId=" + otherId);
+    expect(scoped.status).toBe(404);
+    expect(resets).toBe(0);
+    expect(sourceReads).toBe(reads);
+    const pending = await fetch(href + "?pending=1");
+    expect(pending.status).toBe(202);
+    expect(pending.headers.get("retry-after")).toBe("3");
+    expect(resets).toBe(1);
+    const legacy = await fetch(href);
+    expect(legacy.status).toBe(200);
+    expect(Buffer.from(await legacy.arrayBuffer())).toEqual(png);
+    expect(resets).toBe(2);
+    storageUnavailable = true;
+    const unavailable = await fetch(href);
+    expect(unavailable.status).toBe(503);
+    expect(unavailable.headers.get("x-canvas-asset-error")).toBe("ASSET_STORAGE_UNAVAILABLE");
+    expect(resets).toBe(2);
+  });
+});
+
 test('batch move validates the target project before updating any asset', async () => {
   let updates = 0, rolledBack = false;
   const client = { release() {}, query: async (sql: string) => {

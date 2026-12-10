@@ -253,6 +253,15 @@ async function runTask(taskId: string) {
       keepModelSlot = !paused.rowCount; outcome = "paused"; return;
     }
     const transportDiagnostics = readProviderSubmissionDiagnostics(error);
+    if (task.provider_id === recraftProviderId) {
+      console.warn(JSON.stringify({ event: "worker.recraft_failed", taskId: task.id,
+        code: transportDiagnostics?.code ?? (error instanceof Error && error.name === "TimeoutError" ? "TIMEOUT" : undefined),
+        phase: transportDiagnostics?.phase,
+        upstreamStatus: error instanceof ProviderSubmissionRejected ? error.httpStatus : undefined,
+        submissionStarted: Boolean(task.upstream_submission_started_at),
+        hasReceipt: Boolean(task.upstream_result_document),
+      }));
+    }
     const layerOutputLimitFailure = isSeedream55 && error instanceof Seedream55OutputLimitExceeded;
     const reason = layerOutputLimitFailure ? error.message : task.tool_key === "layer-studio" ? "图层任务暂未完成；请恢复原任务或联系管理员核查，未自动重新生成"
       // Keep the local persistence category for safe recovery fencing; provider

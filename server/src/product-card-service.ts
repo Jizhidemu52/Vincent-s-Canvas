@@ -11,7 +11,7 @@ import {readSourceAssetObject} from "./asset-object-error";
 import {readBoundedImage} from "./seedream55-reference";
 import {createTryoutReferenceBytes} from "./asset-thumbnails";
 import {ordinaryAsset} from "./tryout-private-assets";
-import {requestChatCompletion} from "./routes/chat";
+import {chatFailureMetadata,requestChatCompletion} from "./routes/chat";
 import {beginUsageChat,finishUsageChat} from "./usage-analytics";
 
 type Reader=Pick<Database,"query">;
@@ -61,6 +61,8 @@ export function createProductCards(db:Database,storage:ObjectStorage,config:AppC
                 const claim=await db.query(`INSERT INTO asset_fact_cards(content_sha256,version,status) SELECT $3,2,'pending' FROM assets a WHERE ${owned} AND a.id=$2 AND a.content_sha256=$3 ON CONFLICT DO NOTHING RETURNING 1`,[owner,id,hash]);
                 if(!claim.rows.length)return;
                 let usage:string|undefined;
+                const startedAt = performance.now();
+                let stage: "source" | "provider" | "decode" | "storage" = "source";
                 try{
                     const original=bytes??await read();
                     if(!bytes&&createHash("sha256").update(original).digest("hex")!==hash)throw new Error("产品图字节已变化");
@@ -68,12 +70,17 @@ export function createProductCards(db:Database,storage:ObjectStorage,config:AppC
                     const latest=await asset(owner,id);
                     if(latest.content_sha256!==hash)throw new Error("产品图已变更");
                     usage=await beginUsageChat(db,{userId:owner,modelConfigId:modelId,boardKey:"product-card",input:[]});
+                    stage = "provider";
                     const answer=await complete(m,credentials,{input:[{role:"system",content:instruction},{role:"user",content:[{type:"input_image",image_url:"data:image/webp;base64,"+small.toString("base64")}]}],tools:[],productCardTokenCap:300,gemini:{maxOutputTokens:300},claude:{stream:false,thinking:false,maxTokens:300},privateProfile:true,signal:AbortSignal.timeout(45000)});
+                    stage = "decode";
                     if(answer.toolCalls.length)throw new Error("识别返回了非观察结果");
                     const card=productCardSchema.parse(JSON.parse(answer.content));
+                    stage = "storage";
                     await db.query("UPDATE asset_fact_cards SET status='ready',card=$2 WHERE content_sha256=$1 AND version=2 AND status='pending'",[hash,JSON.stringify(card)]);
                     await finishUsageChat(db,usage,"success").catch(()=>undefined);
-                }catch{
+                }catch(error){
+                    console.warn(JSON.stringify({event: "product_card.failed", modelConfigId: modelId, stage,
+                        ...chatFailureMetadata(error, performance.now() - startedAt, "request")}));
                     if(usage)await finishUsageChat(db,usage,"failed").catch(()=>undefined);
                     await db.query("UPDATE asset_fact_cards SET status='unavailable' WHERE content_sha256=$1 AND version=2 AND status='pending'",[hash]);
                 }

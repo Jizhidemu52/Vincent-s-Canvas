@@ -549,23 +549,39 @@ export function createAssetsRouter(db: Database, storage: ObjectStorage, playbac
       const asset = result.rows[0];
       if (!asset) { response.status(404).end(); return; }
       if (!binding && asset.recraftVector && asset.mime_type === "image/svg+xml") { await streamAssetContent(request, response, storage, asset); return; }
-      if (!asset.thumbnail_key) {
-        // Usage inspection is read-only: a missing derivative is not permission
-        // to read the original or start a thumbnail-generation job.
-        if (!binding) scheduleAssetThumbnails(db, storage, request.params.id);
-        if (binding || asset.kind === 'video' || request.query.pending === '1') {
-          // Opt-in image consumers understand pending responses and must not
-          // decode an original while its display derivative is being generated.
-          // Keep legacy direct <img> consumers on their existing fallback.
-          response.set('Cache-Control', 'no-store');
-          if (asset.thumbnail_attempts >= 4 && !asset.thumbnail_lease_token) { response.status(422).end(); return; }
-          response.set('Retry-After', '3').status(202).end(); return;
-        }
-      }
       const durationMs = Number(asset.metadata?.durationMs);
       if (asset.kind === 'video' && Number.isFinite(durationMs) && durationMs > 0) response.set('X-Canvas-Media-Duration-Ms', String(durationMs));
-      await streamAssetContent(request, response, storage, asset.thumbnail_key ? { object_key: asset.thumbnail_key, mime_type: 'image/webp', filename: `${asset.filename}.thumb-${width}.webp` } : asset, binding ? { cacheControl: 'no-store' } : {});
-    } catch (error) { next(error); }
+      if (asset.thumbnail_key) {
+        try {
+          await streamAssetContent(request, response, storage, {
+            object_key: asset.thumbnail_key, mime_type: 'image/webp', filename: asset.filename + ".thumb-" + width + ".webp",
+          }, binding ? { cacheControl: 'no-store' } : {});
+          return;
+        } catch (error) {
+          if (!(error instanceof AssetObjectError) || error.status !== 404 || binding || response.headersSent || response.destroyed) throw error;
+          if (await assetObjectMissing(storage, asset.object_key)) throw error;
+          const column = width === '256' ? 'thumbnail_256_key' : 'thumbnail_1024_key';
+          await db.query(
+            "UPDATE assets SET " + column + "=NULL,thumbnail_attempts=CASE WHEN thumbnail_lease_token IS NULL THEN 0 ELSE thumbnail_attempts END," +
+            "thumbnail_retry_at=CASE WHEN thumbnail_lease_token IS NULL THEN NULL ELSE thumbnail_retry_at END " +
+            "WHERE id=$1 AND object_key=$2 AND " + column + "=$3 AND status='ready' AND deleted_at IS NULL",
+            [request.params.id, asset.object_key, asset.thumbnail_key],
+          );
+          asset.thumbnail_attempts = 0;
+        }
+      }
+      if (!binding) scheduleAssetThumbnails(db, storage, request.params.id);
+      if (binding || asset.kind === 'video' || request.query.pending === '1') {
+        response.set('Cache-Control', 'no-store');
+        if (asset.thumbnail_attempts >= 4 && !asset.thumbnail_lease_token) { response.status(422).end(); return; }
+        response.set('Retry-After', '3').status(202).end(); return;
+      }
+      await streamAssetContent(request, response, storage, asset);
+    } catch (error) {
+      if (response.destroyed || request.aborted) return;
+      if (error instanceof AssetObjectError && !response.headersSent) sendAssetObjectError(response, error);
+      else next(error);
+    }
   });
 
   router.get('/:id', async (request, response, next) => {

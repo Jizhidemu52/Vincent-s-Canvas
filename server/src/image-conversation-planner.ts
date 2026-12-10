@@ -23,6 +23,7 @@ import {
 import { PromptOptimizationError } from "./prompt-safety";
 import {
     ChatProtocolError,
+    chatFailureMetadata,
     imageAgentModelInput,
     requestChatCompletion,
     type ChatCompletionInput,
@@ -499,6 +500,7 @@ export async function prepareImageConversationPlanner(
             let usageId: string | undefined;
             let providerStarted = false;
             let providerReturned = false;
+            const startedAt = performance.now();
             try {
                 const latestExecution = await resolveToolExecution(db, {
                     operationType: "chat",
@@ -628,6 +630,8 @@ export async function prepareImageConversationPlanner(
                 return plan;
             } catch (error) {
                 const outcome = plannerDispatchOutcome(error, providerStarted, providerReturned);
+                console.warn(JSON.stringify({ event: "image_conversation.planner_failed", requestId, outcome,
+                    ...chatFailureMetadata(error, performance.now() - startedAt, providerReturned ? "response" : "request", execution) }));
                 if (outcome !== "unknown" && reservationId)
                     await finishChatBilling(db, reservationId, false).catch(() => undefined);
                 if (usageId) await finishUsageChat(db, usageId, "failed").catch(() => undefined);
