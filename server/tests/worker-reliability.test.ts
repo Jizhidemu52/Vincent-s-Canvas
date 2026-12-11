@@ -1,3 +1,5 @@
+import { backupImageModel } from "../../shared/backup-image-models";
+import { is88ApiImageResultUrl } from "../src/opentoken-image";
 import { recordSyncResult, readSyncResult } from "../src/sync-result-receipt";
 import { RecraftOutputInvalid } from "../src/recraft-image";
 import { recraftProviderId } from "../../shared/recraft-tools";
@@ -180,7 +182,7 @@ test.each(["image", "audio", "workflow"])("%s POST waits for the durable submiss
         : Response.json({ data: [{ url: "https://result.invalid/image.png" }], outputs: ["https://result.invalid/image.png"] });
     };
     const worker = productionFunctions(["executeProvider", "executeOpenAiAudio", "executeWorkflow", "claimProviderSubmission", "assertProviderSubmissionResponse"], {
-      recordSyncResult, readSyncResult, assertWorkflowTaskContext, workflowTaskContext, imageAgentProviderPrompt,
+      recordSyncResult, readSyncResult, backupImageModel, is88ApiImageResultUrl, assertWorkflowTaskContext, workflowTaskContext, imageAgentProviderPrompt,
       db: { query: async (sql: string) => { events.push(sql.includes("SET upstream_result_document") ? "receipt" : "claim"); return { rows: owned ? [{ id: "task" }] : [] }; } },
       config: { PROVIDER_ENCRYPTION_KEY: Buffer.alloc(32,1).toString("base64") }, decryptSecret: () => '{"apiKey":"test-only"}',
       assertImageEditMaskSupport: () => {}, openAiImageParameters: () => ({}), VideoSubmissionClaimLost,

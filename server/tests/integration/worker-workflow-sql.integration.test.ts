@@ -1,3 +1,5 @@
+import { backupImageModel } from "../../../shared/backup-image-models";
+import { is88ApiImageResultUrl } from "../../src/opentoken-image";
 import { recordSyncResult, readSyncResult } from "../../src/sync-result-receipt";
 import { RecraftOutputInvalid } from "../../src/recraft-image";
 import { recraftProviderId } from "../../../shared/recraft-tools";
@@ -42,7 +44,7 @@ async function fixture(providerFetch: (url: string, init?: RequestInit) => Promi
     return node.getText(source);
   }).join("\n"), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
   let sourceLoads = 0, stored = 0;
-  const dependencies = { recordSyncResult, readSyncResult, RecraftOutputInvalid, recraftProviderId, db: sql.db, cache: redis.cache, randomUUID, TASK_LEASE_SECONDS, config: { TASK_MOCK_MODE: "false", RESULT_REPAIR_MAX_ATTEMPTS: 3, PROVIDER_ENCRYPTION_KEY: Buffer.alloc(32,3).toString("base64") },
+  const dependencies = { recordSyncResult, readSyncResult, backupImageModel, is88ApiImageResultUrl, RecraftOutputInvalid, recraftProviderId, db: sql.db, cache: redis.cache, randomUUID, TASK_LEASE_SECONDS, config: { TASK_MOCK_MODE: "false", RESULT_REPAIR_MAX_ATTEMPTS: 3, PROVIDER_ENCRYPTION_KEY: Buffer.alloc(32,3).toString("base64") },
     acquireModelLease, releaseModelLease, startTaskLeaseHeartbeat, TaskExecutionLost, withTransaction, settleReservation,
     scheduleQueuedTask, queueScore, canAutomaticallyRetryTask, recalculateBatch, VideoTaskPending, ApiMartImageTaskPending, WorkflowTaskPending,
     VideoSubmissionClaimLost, VideoProviderFailure, ApiMartImageProviderFailure, ProviderSubmissionRejected, isDefinitiveSubmissionRejection, submissionWasNotSent,
