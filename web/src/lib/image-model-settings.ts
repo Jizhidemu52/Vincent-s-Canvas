@@ -50,7 +50,7 @@ export function imageModelProfile(model: string, models: readonly PublicModel[] 
     const canSeeIdentity = isAdminRole(role);
     return {
         // Ordinary image actions submit exactly one task; file batches are a separate workflow.
-        kind, verified, mai27, maxCount: 1, customSize: mai || qwen || kind === "gpt" || constrainedPixels, customAspect: midjourney || mai, upstreamCount: 1,
+        kind, verified, mai27, backup: configured?.backupImage === true, maxCount: 1, customSize: mai || qwen || kind === "gpt" || constrainedPixels, customAspect: midjourney || mai, upstreamCount: 1,
         supportsGif: gpt26, supportsMarkup: gpt26, supportsComplexity: gpt26,
         sizeConstraints: qwen ? { multiple: 1, minEdge: QWEN_IMAGE_MIN_EDGE, maxEdge: QWEN_IMAGE_MAX_EDGE, maxAspectRatio: 8, minPixels: 0, maxPixels: QWEN_IMAGE_MAX_EDGE ** 2 } : mai ? { multiple: 1, minEdge: 768, maxEdge: mai27 ? Math.floor(maiMaxPixels / 768) : 3072, maxAspectRatio: mai27 ? maiMaxPixels / (768 * 768) : 4, minPixels: 589824, maxPixels: maiMaxPixels } : constrainedPixels ? { multiple: 16, minEdge: 0, maxEdge: 3840, maxAspectRatio: 3, minPixels: 655360, maxPixels: 8294400 } : undefined,
         sizeConstraintMessage: qwen ? "宽高须为 512–2048 范围内的整数。精确像素尺寸优先于分辨率档位。" : mai27 ? "宽高须为不少于 768 的正整数，总像素不超过 4194304。模型将实际输出宽高各向下取整到 32 的倍数；宽高比模式支持 1:4 至 4:1，不支持自适应。" : mai ? "宽高须为不少于 768 的正整数，比例在 1:4 至 4:1 内，总像素不超过 2359296。建议使用 32 的倍数；否则模型会将实际输出宽高各向下取整到 32 的倍数。" : constrainedPixels ? "宽高须为 16 的倍数，单边不超过 3840，长短边比例不超过 3:1，总像素为 655360–8294400。超过 2560 × 1440 的输出为实验尺寸。" : "",

@@ -24,6 +24,7 @@ import { filterAdminAccounts } from "./account-ux";
 const ApiConfigurationHub = lazy(() => import("./components/api-configuration-hub").then((module) => ({ default: module.ApiConfigurationHub })));
 const MaterialPresetsPanel=lazy(()=>import("./components/material-presets-panel"));
 const ModelPresetsPanel=lazy(()=>import("./components/model-presets-panel"));
+const BackupImageModelsPanel = lazy(() => import("./components/backup-image-models-panel").then(module => ({ default: module.BackupImageModelsPanel })));
 const MarkImageProviderPanel = lazy(() => import("./components/mark-image-provider-panel").then((module) => ({ default: module.MarkImageProviderPanel })));
 const UsageAnalyticsPanel = lazy(() => import("./components/usage-analytics-panel").then((module) => ({ default: module.UsageAnalyticsPanel })));
 const HistoryManagementPanel = lazy(() => import("./components/task-history-panels").then((module) => ({ default: module.HistoryManagementPanel })));
@@ -142,6 +143,7 @@ export default function AdminPage() {
         { key: "api", label: "板块 API 配置" },
         { key: "usage-analysis", label: "使用分析" },
         { key: "mark-images", label: markPlatformAdminTabLabel },
+        { key: "backup-images", label: "备用平台" },
         { key:"materials",label:"材质库管理" },
         { key:"model-library",label:"模特库管理" },
         { key: "history", label: "历史记录" },
@@ -277,7 +279,7 @@ export default function AdminPage() {
                     </label>
                     {[
                         { label: "成员管理", keys: ["accounts", "groups", "performance"] },
-                        { label: "模型与服务", keys: ["api", "mark-images"] },
+                        { label: "模型与服务", keys: ["api", "mark-images", "backup-images"] },
                         { label: "内容", keys: ["projects", "materials", "model-library", "history", "release-notes"] },
                         { label: "运维", keys: ["modules", "usage-analysis", "batch", "audit", "integrations"] },
                     ].map((group) => {
@@ -444,6 +446,7 @@ export default function AdminPage() {
                                 label: staticUiText(markPlatformAdminTabLabel),
                                 children: isAdmin ? <MarkImageProviderPanel /> : null,
                             },
+                            { key: "backup-images", label: "备用平台", children: isAdmin ? <BackupImageModelsPanel /> : null },
                             {
                                 key:"materials",label:staticUiText("材质库管理"),children:isAdmin?<MaterialPresetsPanel/>:null,
                             },

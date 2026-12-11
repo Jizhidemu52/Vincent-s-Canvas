@@ -21,6 +21,7 @@ export type ImageReferenceValidation = {
 export function referencePolicyForModel(modelId: string, profile = imageModelProfile(modelId)): Omit<ImageReferenceValidation, "valid" | "message"> & { label: string } {
     const normalized = modelId.trim().toLowerCase();
     const label = (name: string) => isAdminRole(useUserStore.getState().user?.role) ? name : "当前模型";
+    if (profile.backup) return { label: "当前备用模型", minimum: 0, maximum: 10, supportsReferences: true };
     if (profile.kind === "seedream55") return { label: "豆包生图", minimum: 0, maximum: 10, supportsReferences: true };
     if (profile.kind === "qwen-image") return { label: "Qwen Image 3.0", minimum: 0, maximum: QWEN_IMAGE_REFERENCE_LIMIT, supportsReferences: true };
     if (profile.kind === "mai-image") return { label: label(profile.mai27 ? "MAI Image 2.7 Flash" : "MAI Image 2.6 Flash"), minimum: 0, maximum: 5, supportsReferences: true };

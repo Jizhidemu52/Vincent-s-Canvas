@@ -2,6 +2,9 @@ import { describe, expect, spyOn, test } from "bun:test";
 
 import {
   buildOpenTokenImageRequest,
+  download88ApiImageResult,
+  is88ApiImageResultUrl,
+  is88ApiImageReceiptUncertain,
   isOpenTokenImageModel,
   openTokenErrorMessage,
   parseOpenTokenImageResponse,
@@ -28,6 +31,98 @@ function recordTiming(events: string[]): GenerationTiming {
 }
 
 describe("OpenToken image protocol adapter", () => {
+
+  test("88API uses the documented multipart array and only supported image settings", async () => {
+    const reference = { filename: "source.png", mimeType: "image/png", bytes: new Uint8Array([1, 2, 3]) };
+    const input = {
+      baseUrl: "https://api.88api.net/v1",
+      apiKey: "test",
+      modelId: "gpt-image-2.5-sunburst" as const,
+      prompt: "edit",
+      size: "1024x1024",
+      quality: "medium" as const,
+      background: "opaque" as const,
+      output_format: "png" as const,
+      references: [reference, { ...reference, filename: "second.png" }],
+    };
+    const edit = buildOpenTokenImageRequest(input);
+    expect(edit.url).toBe("https://api.88api.net/v1/images/edits");
+    expect(edit.form?.get("quality")).toBe("medium");
+    expect(edit.form?.get("size")).toBe("1024x1024");
+    expect(edit.form?.get("n")).toBe("1");
+    expect(edit.form?.get("response_format")).toBe("url");
+    expect(edit.form?.get("background")).toBeNull();
+    expect(edit.form?.get("output_format")).toBeNull();
+    expect(edit.form?.getAll("image")).toHaveLength(0);
+    const files = edit.form?.getAll("image[]") as File[];
+    expect(files.map(file => file.name)).toEqual(["source.png", "second.png"]);
+    expect(Array.from(new Uint8Array(await files[0]!.arrayBuffer()))).toEqual([1, 2, 3]);
+    expect(buildOpenTokenImageRequest({ ...input, references: [], quality: "auto" }).body)
+      .toEqual({ model: input.modelId, prompt: input.prompt, n: 1, size: "1024x1024", quality: "low" });
+    expect(() => buildOpenTokenImageRequest({ ...input, mask: reference })).toThrow("蒙版");
+    expect(() => buildOpenTokenImageRequest({
+      ...input, modelId: "gpt-image-2", references: Array.from({ length: 5 }, () => reference),
+    })).toThrow("参考图数量");
+  });
+  test("88API result recovery makes only a verified HTTPS download request", async () => {
+    const url = "https://assets.88api.net/results/one.png?signature=private";
+    const methods: Array<string | undefined> = [];
+    const options: RequestInit[] = [];
+    const bytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j1ioAAAAASUVORK5CYII=", "base64");
+    const mock = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (requested: RequestInfo | URL, init?: RequestInit) => {
+      expect(String(requested)).toBe(url);
+      options.push(init || {});
+      methods.push(init?.method);
+      return methods.length === 1 ? new Response(null, { status: 503 }) : new Response(bytes);
+    }, { preconnect() {} }));
+    try {
+      expect(is88ApiImageResultUrl("http://assets.88api.net/results/one.png")).toBe(false);
+      expect(is88ApiImageResultUrl("https://assets.88api.net.invalid/results/one.png")).toBe(false);
+      expect(is88ApiImageResultUrl("https://credential@assets.88api.net/results/one.png")).toBe(false);
+      await expect(download88ApiImageResult("https://other.example/result.png")).rejects.toThrow();
+      await expect(download88ApiImageResult(url)).rejects.toMatchObject({ code: "RESULT_DOWNLOAD_HTTP_ERROR", httpStatus: 503 });
+      expect(await download88ApiImageResult(url)).toBe(`data:image/png;base64,${bytes.toString("base64")}`);
+      expect(methods).toEqual([undefined, undefined]);
+      expect(options.map(({ redirect, headers }) => [redirect, headers])).toEqual([["error", undefined], ["error", undefined]]);
+    } finally {
+      mock.mockRestore();
+    }
+  });
+
+  test("88API post-submit disconnects and gateway timeouts require receipt reconciliation", () => {
+    const afterSend = Object.assign(new Error("socket hang up"), { phase: "http_started", code: "ECONNRESET" });
+    const beforeSend = Object.assign(new Error("connection refused"), { phase: "initial_tls", code: "ECONNREFUSED" });
+    expect(is88ApiImageReceiptUncertain(new Error("transport failed", { cause: afterSend }))).toBe(true);
+    expect(is88ApiImageReceiptUncertain(Object.assign(new Error("gateway timeout"), { httpStatus: 504 }))).toBe(true);
+    expect(is88ApiImageReceiptUncertain(new Error("timed out", { cause: new DOMException("aborted", "TimeoutError") }))).toBe(true);
+    expect(is88ApiImageReceiptUncertain(new Error("transport failed", { cause: beforeSend }))).toBe(false);
+    expect(is88ApiImageReceiptUncertain(Object.assign(new Error("rate limited"), { httpStatus: 429 }))).toBe(false);
+  });
+
+  test("88API Gemini uses native inline data even on the documented overseas host", () => {
+    const input = {
+      baseUrl: "https://us.88api.net/v1",
+      apiKey: "test",
+      modelId: "gemini-nano-banana-3" as const,
+      prompt: "edit",
+      size: "1:1",
+      resolution: "1k" as const,
+      references: [{ filename: "ref.png", mimeType: "image/png", bytes: new Uint8Array([1, 2, 3]) }],
+    };
+    const edit = buildOpenTokenImageRequest(input);
+    expect(edit.url).toBe("https://us.88api.net/v1beta/models/gemini-nano-banana-3:generateContent");
+    expect(edit.headers).toEqual({ "x-goog-api-key": "test", "content-type": "application/json" });
+    expect(edit.geminiBody).toEqual({
+      contents: [{ role: "user", parts: [{ text: "edit" }, { inlineData: { mimeType: "image/png", data: "AQID" } }] }],
+      generationConfig: { responseModalities: ["TEXT", "IMAGE"], imageConfig: { aspectRatio: "1:1", imageSize: "1K" } },
+    });
+    expect(edit.form).toBeUndefined();
+    const gpt = buildOpenTokenImageRequest({ ...input, modelId: "gpt-image-2.5-sunburst" });
+    expect(gpt.form?.getAll("image[]")).toHaveLength(1);
+    expect(gpt.geminiBody).toBeUndefined();
+    expect(() => buildOpenTokenImageRequest({ ...input, baseUrl: "https://example.test/v1" })).toThrow("88API");
+  });
+
   test("all documented image fields reach both endpoints and a mask is a separate file", async () => {
     const reference = { filename: "source.png", mimeType: "image/png", bytes: new Uint8Array([1, 2, 3]) };
     const mask = { filename: "mask.png", mimeType: "image/png", bytes: new Uint8Array([4, 5, 6]) };

@@ -5,6 +5,7 @@ import type { ImageModelDefaults } from "../../../../shared/image-generation-def
 
 export type PublicModel = {
     conversationImage?: boolean;
+    backupImage?: boolean;
     referenceMaxBytes?: number;
     id: string;
     name: string;

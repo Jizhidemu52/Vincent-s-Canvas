@@ -1,5 +1,6 @@
 import type { ImageModelDefaults } from "../../shared/image-generation-defaults";
 import type { Database } from "./db";
+import { backupImageModel } from "../../shared/backup-image-models";
 import { MARK_IMAGE_PROVIDER_ID } from "../../shared/mark-image-models";
 import { isImageModel, isSelectableCreativeModel } from "./model-presentation";
 
@@ -18,7 +19,7 @@ export async function listImageDefaultCandidates(db: Pick<Database, "query">, lo
 
 export function isGeneralImageDefaultCandidate(model: Record<string, unknown>) {
   const capabilities = Array.isArray(model.capabilities) ? model.capabilities : [];
-  return !model.workflowConfigId && model.enabled !== false && model.providerEnabled !== false
+  return !backupImageModel(model.providerId, model.modelId) && !model.workflowConfigId && model.enabled !== false && model.providerEnabled !== false
     && (model.protocol === "apimart" || model.protocol === "openai") && model.modelId !== "seedream-5-5"
     && isImageModel(model) && capabilities.includes("generate") && capabilities.includes("edit")
     && isSelectableCreativeModel(model);

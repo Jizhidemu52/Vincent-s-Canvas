@@ -11,6 +11,7 @@ import type { AuthenticatedRequest } from "../types";
 import { applyModelPresentation, presentAdminModel, presentPublicModel, selectCreativeModels } from "../model-presentation";
 import { readFeaturedModelIds } from "../featured-models";
 import { toolDefinitions } from "../../../shared/feature-catalog";
+import { createBackupImageProviderRouter } from "./backup-image-provider";
 import { createMarkImageProviderRouter } from "./mark-image-provider";
 import { createFeaturedModelsRouter } from "./featured-models";
 import { withTransaction } from "../db-transaction";
@@ -54,6 +55,7 @@ export function createModelConfigurationRouter(db: Database, config: AppConfig, 
         next();
     });
     router.use("/mark-images", createMarkImageProviderRouter(db, config));
+    router.use("/backup-images", createBackupImageProviderRouter(db, config));
     router.use("/featured-models", createFeaturedModelsRouter(db));
     router.use("/image-defaults", createImageGenerationDefaultsRouter(db));
     router.use("/quick-images", createQuickImageConfigurationRouter(db, quickImageOptions));
@@ -270,7 +272,7 @@ export function createPublicModelRouter(db: Database, creditPolicy: boolean | ((
         try {
             const creditsEnabled = typeof creditPolicy === "function" ? await creditPolicy() : creditPolicy;
             const [models, prices, tools, featuredIds, defaults] = await Promise.all([
-                db.query(`SELECT m.id,m.public_number AS "publicNumber",m.name,m.model_id AS "modelId",m.workflow_config_id AS "workflowConfigId",m.capabilities,m.credit_cost AS "creditCost",m.rmb_cost::float8 AS "rmbCost",p.id AS "providerId",p.protocol,p.name AS "providerName",p.base_url AS "providerBaseUrl" FROM model_configs m JOIN providers p ON p.id=m.provider_id LEFT JOIN workflow_configs w ON w.id=m.workflow_config_id WHERE m.enabled=true AND p.enabled=true AND (m.workflow_config_id IS NULL OR w.enabled=true) ORDER BY m.public_number NULLS LAST,m.name`),
+                db.query(`SELECT m.id,m.public_number AS "publicNumber",m.name,m.model_id AS "modelId",m.workflow_config_id AS "workflowConfigId",m.capabilities,m.credit_cost AS "creditCost",m.rmb_cost::float8 AS "rmbCost",p.id AS "providerId",p.protocol,p.name AS "providerName",p.base_url AS "providerBaseUrl",(p.encrypted_credentials IS NOT NULL) AS "hasCredentials" FROM model_configs m JOIN providers p ON p.id=m.provider_id LEFT JOIN workflow_configs w ON w.id=m.workflow_config_id WHERE m.enabled=true AND p.enabled=true AND (m.workflow_config_id IS NULL OR w.enabled=true) ORDER BY m.public_number NULLS LAST,m.name`),
                 db.query(`SELECT operation_type AS "operationType",label,credits,rmb_cost::float8 AS "rmbCost",version FROM pricing_rule_versions WHERE status='published' ORDER BY operation_type`),
                 db.query(`SELECT t.tool_key AS "toolKey",t.model_config_id AS "modelConfigId",t.enabled,
                     t.credit_cost_override AS "creditCostOverride",t.rmb_cost_override::float8 AS "rmbCostOverride",t.configuration_version AS "configurationVersion",t.allow_raw_prompt AS "allowRawPrompt"

@@ -1,3 +1,4 @@
+import { backupImageModel } from "../../shared/backup-image-models";
 import { referenceByteLimit } from "../../shared/image-reference-limit";
 import { imageParameterProfile } from "./image-parameter-profile";
 import { isConversationImageModel, MARK_PLATFORM_MODELS, MARK_IMAGE_PROVIDER_ID } from "../../shared/mark-image-models";
@@ -42,7 +43,7 @@ function markPlatformLabel(model: Record<string, unknown>) {
 }
 
 function creativeImageLabel(model: Record<string, unknown>) {
-  return markImageLabel(model) || openTokenImageLabel(model);
+  return backupImageModel(model.providerId, model.modelId) || markImageLabel(model) || openTokenImageLabel(model);
 }
 
 export function isImageModel(model: Record<string, unknown>) {
@@ -96,6 +97,8 @@ export function canSeeModelIdentity(role: unknown) {
 
 /** Curate creation choices only; retained configurations and history are not deleted. */
 export function isSelectableCreativeModel(model: Record<string, unknown>) {
+  const backup = backupImageModel(model.providerId, model.modelId);
+  if (backup) return isImageModel(model) && model.protocol === "openai" && !model.workflowConfigId && model.hasCredentials !== false;
   if (model.modelId === LAYER_STUDIO_MODEL_ID) return isLayerStudioModel(model) && isImageModel(model) && Boolean(markImageLabel(model));
   if (Array.isArray(model.capabilities) && model.capabilities.includes("chat")) {
     if (model.providerId === MARK_IMAGE_PROVIDER_ID) {
@@ -151,7 +154,8 @@ export function presentPublicModel(model: Record<string, unknown>, role: unknown
   const studio = model.modelId === LAYER_STUDIO_MODEL_ID;
   const image = isImageModel(model);
   const hidden = image && (studio || !canSeeModelIdentity(role));
-  const profile = imageParameterProfile(model.protocol, model.modelId, model.providerId);
+  const backup = backupImageModel(model.providerId, model.modelId);
+  const profile = backup ? "standard" : imageParameterProfile(model.protocol, model.modelId, model.providerId);
   const mark = markPlatformLabel(model);
   const label = studio ? { name: "豆包生图", description: "图片生成、参考图编辑与透明背景；图层拆分使用独立工作区" } : image ? creativeImageLabel(model) : mark;
   const imageCost = getApimartImageCost(model.providerId, model.modelId);
@@ -164,7 +168,8 @@ export function presentPublicModel(model: Record<string, unknown>, role: unknown
     name: label?.name || (hidden ? publicModelName(model) : model.name),
     // Mark shares upstream IDs with OpenToken; all creation roles select its configuration UUID.
     // The admin configuration endpoint still returns the actual upstream modelId.
-    modelId: hidden || mark ? model.id : model.modelId,
+    modelId: hidden || mark || backup ? model.id : model.modelId,
+    ...(backup ? { backupImage: true, imageSupportsMask: false, imageSupportsOfficialFallback: false } : {}),
     ...(!image && mark ? { parameterModelId: mark.modelId } : {}),
     capabilities: model.capabilities,
     ...(model.providerId === MARK_IMAGE_PROVIDER_ID && model.protocol === "apimart" && !model.workflowConfigId
@@ -185,7 +190,7 @@ export function presentPublicModel(model: Record<string, unknown>, role: unknown
     ...(image && mark ? { imageSupportsMask: /^gpt-image-2\.[56]-(?:flare|sunburst)$/.test(mark.modelId) } : {}),
     ...(studio ? { imageSupportsOfficialFallback: false } : {}),
     ...(image ? { publicName: publicModelName(model), modelIdentityHidden: hidden } : {}),
-    ...(label ? { publicDescription: label.description } : {}),
+    ...(label && "description" in label ? { publicDescription: label.description } : {}),
   };
 }
 

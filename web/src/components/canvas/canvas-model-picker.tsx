@@ -35,7 +35,12 @@ export function CanvasModelPicker({ options, value, label, emptyLabel, open, dis
     const openingFocusFrame = useRef<number | null>(null);
     const listId = useId();
     const current = options.find(option => option.value === value);
-    const featured = commonCanvasModels(options);
+    const backupLabel = t("备用入口");
+    const backups = options.filter(option => option.backupImage);
+    const mainOptions = options.filter(option => !option.backupImage);
+    const featured = commonCanvasModels(mainOptions);
+    const groups = canvasModelGroups(mainOptions);
+    if (backups.length) groups.push({ name: backupLabel, models: backups });
     useEffect(() => () => {
         if (openingFocusFrame.current !== null) cancelAnimationFrame(openingFocusFrame.current);
     }, []);
@@ -44,7 +49,8 @@ export function CanvasModelPicker({ options, value, label, emptyLabel, open, dis
         const menu = menuRef.current;
         if (!menu || disabled) return;
         if (current && !featured.some(option => option.value === current.value)) {
-            setExpanded(previous => previous.has(current.family) ? previous : new Set([...previous, current.family]));
+            const group = current.backupImage ? backupLabel : current.family;
+            setExpanded(previous => previous.has(group) ? previous : new Set([...previous, group]));
         }
         if (openingFocusFrame.current !== null) cancelAnimationFrame(openingFocusFrame.current);
         // Wait for the newly expanded family to render. Only the opening event
@@ -107,7 +113,7 @@ export function CanvasModelPicker({ options, value, label, emptyLabel, open, dis
                             {featured.length ? <><p className="canvas-model-section-label">{t("热门模型")}</p>
                                 <div role="listbox" aria-label={t("热门模型")}>{featured.map(row)}</div></> : null}
                             <p className={cn("canvas-model-section-label", featured.length > 0 && "canvas-model-section-all")}>{t("所有")}{categoryLabel}</p>
-                            {canvasModelGroups(options).map(group => <section className="canvas-model-family" key={group.name}>
+                            {groups.map(group => <section className="canvas-model-family" key={group.name}>
                                 <button type="button" className="canvas-model-family-toggle" aria-expanded={expanded.has(group.name)} onClick={() => setExpanded(previous => {
                                     const next = new Set(previous); if (next.has(group.name)) next.delete(group.name); else next.add(group.name); return next;
                                 })}>

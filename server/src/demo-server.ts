@@ -27,13 +27,14 @@ import { queryProviderTaskStatus } from "./provider-status-query";
 import { ProviderSubmissionRejected } from "./provider-submission-policy";
 import { ApiMartImageProviderFailure, ApiMartImageQueryRetryable, apiMartImageModel, preflightApiMartImageRequest, runApiMartImageTask } from "./apimart-image";
 import { createDemoMarkProvider } from "./demo-mark-provider";
+import { backupImageBaseUrl, backupImageModel, backupImageModels, backupImageProviderId } from "../../shared/backup-image-models";
 import { MARK_IMAGE_PROVIDER_ID } from "../../shared/mark-image-models";
 import { QWEN_IMAGE_MODEL, QWEN_IMAGE_REFERENCE_LIMIT } from "../../shared/qwen-image-options";
 import { listAvailableDemoModels, resolveDemoExternalProviders, videoModelConfigIds } from "./demo-provider-configuration";
 import { applyDemoProviderCredentials } from "./demo-provider-credentials";
 import { DEMO_STREAM_IDLE_TIMEOUT_SECONDS } from "./demo-server-config";
 import { resolveDemoHost } from "./demo-network-config";
-import { isOpenTokenImageModel, runOpenTokenImage, type OpenTokenImageModel } from "./opentoken-image";
+import { download88ApiImageResult, is88ApiImageGateway, is88ApiImageReceiptUncertain, is88ApiImageResultUrl, isOpenTokenImageModel, runOpenTokenImage, type OpenTokenImageModel } from "./opentoken-image";
 import { createGenerationTiming } from "./generation-timing";
 import { ANTHROPIC_MESSAGES_VERSION, buildClaudeMessagesRequest, buildGeminiRequestBody, ChatProtocolError, chatFailureMetadata, chatFunctionToolsSchema, chatResultWaitFailure, imageAgentModelInput, isClaudeMessagesModel, readClaudeResponse, readGeminiResponse, requestChatCompletion, requestClaudeStream } from "./routes/chat";
 import { acceptsChatResultWait, chatResultTimeoutMs, chatResultWaitResponse } from "./chat-result-wait";
@@ -105,6 +106,7 @@ const openTokenBaseUrl = (process.env.OPENTOKEN_BASE_URL || "https://cn2.gw.open
 let openTokenApiKey = process.env.OPENTOKEN_API_KEY?.trim() || "";
 const markImageProvider = createDemoMarkProvider({ apiKey: process.env.MARK_IMAGE_API_KEY, baseUrl: process.env.MARK_IMAGE_BASE_URL, enableSeedream55: process.env.DEMO_SEEDREAM55_ENABLED === "true" });
 const demoProviderApiKeys = new Map<string, string>();
+const demoBackupImageKey = process.env.BACKUP_ADOBE_API_KEY?.trim() || "";
 const externalProviders = resolveDemoExternalProviders({ openTokenApiKey, apiMartApiKey });
 const { hasOpenToken, hasApiMart, openTokenGptImage2ModelId, openTokenGptImage2ApiModelId, openTokenGptImage2DisplayName, openTokenGptImage25Models, openTokenGptChatModel, openTokenClaudeModel, officialNanoBanana2ModelId, openTokenGeminiDisplayName, officialNanoBanana2Capabilities, apiMartGptImage2ModelId, apiMartGptImage2PublicModelId, claudeModelIds } = externalProviders;
 const gptImage2ModelId = apiMartGptImage2ModelId;
@@ -182,6 +184,17 @@ const demoModels: Array<Record<string, unknown>> = legacyDemoTools.map(
     concurrencyLimit: 2,
     enabled: true,
   });
+  for (const preset of backupImageModels) {
+    if (!demoBackupImageKey) break;
+    const providerId = backupImageProviderId;
+    if (!demoProviders.some(provider => provider.id === providerId)) demoProviders.push({
+      id: providerId, name: "88API", protocol: "openai", baseUrl: backupImageBaseUrl, enabled: true, hasCredentials: true,
+      createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    });
+    demoModels.push({ ...preset, providerId, providerName: "88API", protocol: "openai", capabilities: ["generate", "edit", "batch"],
+      enabled: process.env.DEMO_BACKUP_IMAGE_MODELS?.split(",").includes(preset.modelId) === true,
+      creditCost: 0, rmbCost: 0, concurrencyLimit: 2 });
+  }
   for (const model of openTokenGptImage25Models) {
     demoModels.push({
       ...model,
@@ -1476,7 +1489,7 @@ Bun.serve({
         const action = input.parameters.quickImageAction;
         const recraftAction = isRecraftAction(action) && input.modelConfigId === recraftTools[action].id ? action : undefined;
         if (recraftAction && !process.env.RECRAFT_API_TOKEN?.trim()) return json({ error: "PROVIDER_NOT_CONFIGURED", message: "服务端尚未配置 Recraft API 密钥" }, 503);
-        if (!recraftAction && !openTokenApiKey && !apiMartApiKey && !markImageProvider.apiKey)
+        if (!recraftAction && !openTokenApiKey && !apiMartApiKey && !markImageProvider.apiKey && !demoBackupImageKey)
           return json(
             {
               error: "PROVIDER_NOT_CONFIGURED",
@@ -1507,6 +1520,7 @@ Bun.serve({
             ((recraftAction && item.providerId === recraftProviderId) || (Boolean(openTokenApiKey) &&
               item.providerId === openTokenProviderId &&
               isOpenTokenImageModel(item.modelId)) ||
+              Boolean(backupImageModel(item.providerId, item.modelId)) ||
               (Boolean(apiMartApiKey) &&
                 item.providerId === gptImage2ProviderId &&
                 apiMartImageModel(item.modelId)) ||
@@ -1546,7 +1560,7 @@ Bun.serve({
         const imageModelId = String(model.modelId);
         let editInput: ImageEditInput<DemoAsset>;
         try {
-          editInput = await prepareImageEditInput(sources, input.parameters || {}, { protocol: model.providerId === openTokenProviderId ? "openai" : "apimart", modelId: imageModelId, operationType: input.operationType! });
+          editInput = await prepareImageEditInput(sources, input.parameters || {}, { protocol: model.providerId === openTokenProviderId || backupImageModel(model.providerId, imageModelId) ? "openai" : "apimart", modelId: imageModelId, operationType: input.operationType! });
           if (recraftAction) await validateRecraftSource(recraftAction, sources[0]!);
           else if (input.parameters.quickImageAction || imageModelId === "seedream-5-5" || imageModelId === QWEN_IMAGE_MODEL) preflightApiMartImageRequest({ modelId: imageModelId, prompt: input.prompt, parameters: input.parameters, sourceImages: editInput.references });
           await validateQuickImageSource(editInput.references[0], input.parameters || {});
@@ -1615,7 +1629,7 @@ Bun.serve({
         updateDemoTask(task, {});
         if (features.creditsEnabled) user.creditBalance -= credits;
         if (recraftAction) void runDemoRecraft(task, user, recraftAction, sources[0]!);
-        else if (model.providerId === openTokenProviderId)
+        else if (model.providerId === openTokenProviderId || backupImageModel(model.providerId, imageModelId))
           void runOpenTokenImageTaskForDemo(
             task,
             user,
@@ -1917,6 +1931,15 @@ Bun.serve({
         return json({ task, recovered: false, message: "Task has already completed" });
       if (task.status === "failed")
         return json({ task, recovered: false, message: "Task has already failed; no repeated query or refund was performed" });
+      const openTokenModel = demoModels.find(model => model.id === task.modelConfigId && (model.providerId === openTokenProviderId || backupImageModel(model.providerId, model.modelId)));
+      if (openTokenModel && task.upstreamResultUrl && is88ApiImageResultUrl(task.upstreamResultUrl)) {
+        if (task.status === "processing")
+          return json({ task, recovered: false, message: "原图片正在保存" });
+        const url = task.upstreamResultUrl;
+        updateDemoTask(task, { status: "processing", stage: "downloading", errorCode: null, failureReason: null, updatedAt: now() });
+        void saveRecovered88ApiImage(task, user, String(openTokenModel.modelId), url);
+        return json({ task, recovered: true, message: "正在下载并保存原图片，不会重新提交生成" });
+      }
       const markModel = demoModels.find(model => model.id === task.modelConfigId && model.providerId === MARK_IMAGE_PROVIDER_ID);
       if (markModel && task.operationType !== "video_generation") {
         if (task.status === "processing")
@@ -2498,6 +2521,42 @@ async function runApiMartImageTaskForDemo(
   }
 }
 
+function pause88ApiImageWithReceipt(
+  task: DemoTask,
+  user: (typeof demoAccounts)[number]["user"],
+  error: unknown,
+  phase: "download" | "result_store",
+) {
+  finishDemoTaskFailure(task, error, {
+    status: "paused", stage: "failed", errorCode: "IMAGE_RESULT_RECOVERY_PENDING",
+    lastFailure: imageTaskFailureDetail(error, phase), failureReason: imageTaskPauseReason(phase),
+  }, user);
+}
+
+async function saveRecovered88ApiImage(
+  task: DemoTask,
+  user: (typeof demoAccounts)[number]["user"],
+  modelId: string,
+  url: string,
+) {
+  let phase: "download" | "result_store" = "download";
+  try {
+    const image = await download88ApiImageResult(url);
+    phase = "result_store";
+    const sources = (task.sourceUrls || []).map(sourceUrl => {
+      const assetId = sourceUrl.match(/^\/api\/assets\/([0-9a-f-]+)\/content$/i)?.[1];
+      const asset = assetId ? demoAssets.get(assetId) : undefined;
+      if (!asset || asset.ownerUserId !== user.id || !demoAssetByteLength(asset))
+        throw new Error("原任务参考图不可用");
+      return asset;
+    });
+    const editInput = await prepareImageEditInput(sources, task.parameters || {}, { protocol: "openai", modelId, operationType: task.operationType });
+    await completeDemoImageTask(task, user.id, image, editInput);
+  } catch (error) {
+    pause88ApiImageWithReceipt(task, user, error, phase);
+  }
+}
+
 async function runOpenTokenImageTaskForDemo(
   task: DemoTask,
   user: (typeof demoAccounts)[number]["user"],
@@ -2508,23 +2567,44 @@ async function runOpenTokenImageTaskForDemo(
   preparedInput?: ImageEditInput<DemoAsset>,
 ) {
   const timing = createGenerationTiming({ taskId: task.id, requestId: task.requestId, modelConfigId: task.modelConfigId, runtime: "demo" });
+  const backup = backupImageModels.find(model => model.id === task.modelConfigId && model.modelId === modelId);
+  const baseUrl = backup ? backupImageBaseUrl : openTokenBaseUrl;
+  const apiKey = backup ? demoBackupImageKey : openTokenApiKey;
   try {
     const editInput = preparedInput || await timing.measure("prepare", () => prepareImageEditInput(sources, parameters, { protocol: "openai", modelId, operationType: task.operationType }));
     const providerPrompt = await imageAgentProviderPrompt({ prompt, parameters, operationType: task.operationType }, async profile => (await demoPromptCompiler.store.active(profile)).version.systemPrompt);
     updateDemoTask(task, { submissionStartedAt: now(), updatedAt: now() });
     const resultUrl = await runOpenTokenImage({
-      baseUrl: openTokenBaseUrl,
-      apiKey: openTokenApiKey,
+      baseUrl,
+      apiKey,
       modelId,
       prompt: providerPrompt,
-      ...openAiImageParameters(parameters, modelId),
+      ...(modelId.startsWith("gemini-") && is88ApiImageGateway(baseUrl)
+        ? {
+            size: typeof parameters.size === "string" ? parameters.size : undefined,
+            resolution: typeof parameters.resolution === "string" ? parameters.resolution : undefined,
+          }
+        : openAiImageParameters(parameters, modelId)),
       references: editInput.references.map((source) => ({ filename: source.filename, mimeType: source.mimeType, bytes: source.bytes })),
       ...(editInput.mask ? { mask: { filename: editInput.mask.filename, mimeType: editInput.mask.mimeType, bytes: editInput.mask.bytes } } : {}),
-    }, timing);
+    }, timing, (url, requestId) => {
+      updateDemoTask(task, { upstreamResultUrl: url, upstreamTaskId: requestId, stage: "downloading", updatedAt: now() });
+    });
+    if (task.upstreamResultUrl) updateDemoTask(task, { stage: "saving", updatedAt: now() });
     await timing.measure("result_store", () => completeDemoImageTask(task, user.id, resultUrl, editInput));
   } catch (error) {
-    finishDemoTaskFailure(task, error, { status: "failed", failureReason: parameters.imageAgentProfile && !(error instanceof PromptOptimizationError)
-      ? "图片助手任务未完成，服务端已隐藏上游内部详情。" : error instanceof Error ? error.message : "OpenToken image task failed" }, user);
+    if (task.upstreamResultUrl) {
+      pause88ApiImageWithReceipt(task, user, error, task.stage === "saving" ? "result_store" : "download");
+    } else if (is88ApiImageReceiptUncertain(error) && is88ApiImageGateway(baseUrl)) {
+      finishDemoTaskFailure(task, error, {
+        status: "paused", stage: "failed", errorCode: "IMAGE_SUBMISSION_UNCERTAIN",
+        lastFailure: imageTaskFailureDetail(readProviderSubmissionDiagnostics(error) || error, "submission"),
+        failureReason: "88API 原任务结果待核查，请按提交时间核对供应商使用日志，避免重复生成和扣费。",
+      }, user);
+    } else {
+      finishDemoTaskFailure(task, error, { status: "failed", failureReason: parameters.imageAgentProfile && !(error instanceof PromptOptimizationError)
+        ? "图片助手任务未完成，服务端已隐藏上游内部详情。" : error instanceof Error ? error.message : "OpenToken image task failed" }, user);
+    }
   } finally {
     timing.finish(task.status === "success" ? "success" : task.status === "paused" ? "paused" : "failed");
   }

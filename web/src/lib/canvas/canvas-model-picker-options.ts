@@ -9,6 +9,7 @@ export type CanvasModelOption = {
     icon?: string;
     details: string[];
     usageModelId?: string;
+    backupImage?: boolean;
     isFeatured?: boolean;
     displayOrder?: number | null;
 };

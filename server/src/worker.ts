@@ -380,14 +380,18 @@ async function assertProviderSubmissionResponse(response: Response, label: strin
 }
 
 import { openAiImageParameters } from "./openai-image-parameters";
-import { OPENAI_IMAGE_TIMEOUT_MS } from "./opentoken-image";
+import { backupImageBaseUrl, backupImageModel } from "../../shared/backup-image-models";
+import { download88ApiImageResult, is88ApiImageResultUrl, isOpenTokenImageModel, OPENAI_IMAGE_TIMEOUT_MS, runOpenTokenImage } from "./opentoken-image";
 import { validateConversationTaskBinding, validateConversationTaskSources } from "./image-conversation-task";
 
 async function executeProvider(task: WorkRow, timing: GenerationTiming) {
   const receipt = task.upstream_result_document;
   if (receipt && "kind" in receipt && receipt.kind === "sync-result") {
     const result = readSyncResult(task, receipt, config.PROVIDER_ENCRYPTION_KEY!);
-    if ("outputs" in result) return Promise.all(result.outputs.map(url => fetchProviderResult(url, timing)));
+    if ("outputs" in result) return Promise.all(result.outputs.map(async url => {
+      if (!is88ApiImageResultUrl(url)) return fetchProviderResult(url, timing);
+      return fetchProviderResult(await timing.measure("result_download", () => download88ApiImageResult(url)));
+    }));
     return [{ bytes: Buffer.from(result.base64, "base64"), mimeType: result.mimeType }];
   }
   if (task.provider_id === recraftProviderId) {
@@ -459,6 +463,22 @@ async function executeProvider(task: WorkRow, timing: GenerationTiming) {
     return executeWorkflow(task, credentials, providerPrompt);
   if (task.protocol === "apimart")
     return executeApiMartImage(task, credentials, providerPrompt);
+  const backup = backupImageModel(task.provider_id, task.model_id);
+  if (backup) {
+    if (task.base_url !== backupImageBaseUrl || task.protocol !== "openai" || task.workflow_config_id || !isOpenTokenImageModel(task.model_id))
+      throw new Error("备用生图渠道配置无效，尚未提交生成");
+    const key = config.PROVIDER_ENCRYPTION_KEY!;
+    const sourceAssets = await timing.measure("prepare", () => loadSourceAssets(task.source_urls, task.user_id));
+    const editInput = await prepareImageEditInput(sourceAssets, task.parameters, { protocol: "openai", modelId: task.model_id, operationType: task.operation_type });
+    const result = await runOpenTokenImage({
+      baseUrl: backupImageBaseUrl, apiKey: credentials.apiKey || "", modelId: task.model_id, prompt: providerPrompt,
+      ...openAiImageParameters(task.parameters, task.model_id),
+      references: editInput.references,
+      mask: editInput.mask,
+    }, timing, url => recordSyncResult(db, task, { outputs: [url] }, key),
+    () => claimProviderSubmission(task), result => recordSyncResult(db, task, result, key));
+    return [await fetchProviderResult(result)];
+  }
   const authorization: Record<string, string> = credentials.apiKey
     ? { authorization: `Bearer ${credentials.apiKey}` }
     : {};

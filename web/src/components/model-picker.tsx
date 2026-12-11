@@ -8,7 +8,7 @@ import { canvasImageModelDetails, canvasModelPresentation } from "@/lib/canvas/c
 import { imageModelProfile } from "@/lib/image-model-settings";
 import { referencePolicyForModel } from "@/lib/image-reference-policy";
 
-import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger } from "@/components/ui/select";
 import { useCanManageConfig } from "@/hooks/use-can-manage-config";
 import { cn } from "@/lib/utils";
 import { standaloneEdition } from "@/lib/standalone-edition";
@@ -102,8 +102,19 @@ export function ModelPicker({ config, value, onChange, capability, className, fu
     };
     if (variant === "settings") {
         const presentationFor = (model: string) => ({ ...canvasModelPresentation(nameFor(model)), description: serverModels.find(item => item.modelId === model)?.publicDescription?.trim() });
+        const backups = options.filter(model => serverModels.some(item => item.modelId === model && item.backupImage));
+        const primary = options.filter(model => !backups.includes(model));
         const selected = current ? presentationFor(current) : undefined;
         const selectedName = binding?.enabled === false ? uiText("此板块已停用") : binding?.modelConfigId && !boundModel ? uiText("绑定模型不可用") : selected?.name || (options.length ? placeholder : emptyLabel);
+        const renderOption = (model: string) => {
+            const option = presentationFor(model);
+            return <SelectItem key={model} value={model} textValue={modelLabelWithUsage(option.name, option.description)} className="settings-model-option"
+                data-usage-control="model" data-usage-value={serverModels.find(item => item.modelId === model)?.id}>
+                <span className="settings-model-icon" aria-hidden>{option.icon ? <img src={option.icon} alt="" /> : <Cpu size={20} />}</span>
+                <span className="settings-model-copy"><span className="settings-model-name"><DisplayText text={option.name} /></span><span className="settings-model-description"><DisplayText text={option.description || uiText("按此模型支持的参数生成图像")} /></span></span>
+                {model === current ? <span className="settings-model-selected">{uiText("已选")}</span> : null}
+            </SelectItem>;
+        };
         return <Select open={open} value={current} disabled={pickerDisabled} onOpenChange={changeOpen} onValueChange={changeValue}>
             <Tooltip title={display(selectedName)} open={open ? false : undefined}><span className="block min-w-0 w-full">
             <SelectTrigger data-usage-control="model" aria-label={uiText("生成图片模型")} className={cn("settings-model-trigger", className)}
@@ -118,15 +129,9 @@ export function ModelPicker({ config, value, onChange, capability, className, fu
             </span></Tooltip>
             <SelectContent data-canvas-no-zoom aria-label={uiText("可用生成图片模型")} className="settings-model-menu" position="popper" align="start" side="bottom" sideOffset={6}
                 onEscapeKeyDown={event => event.stopPropagation()} onPointerDown={event => event.stopPropagation()} onMouseDown={event => event.stopPropagation()}>
-                {options.length ? options.map(model => {
-                    const option = presentationFor(model);
-                    return <SelectItem key={model} value={model} textValue={modelLabelWithUsage(option.name, option.description)} className="settings-model-option"
-                        data-usage-control="model" data-usage-value={serverModels.find(item => item.modelId === model)?.id}>
-                        <span className="settings-model-icon" aria-hidden>{option.icon ? <img src={option.icon} alt="" /> : <Cpu size={20} />}</span>
-                        <span className="settings-model-copy"><span className="settings-model-name"><DisplayText text={option.name} /></span><span className="settings-model-description"><DisplayText text={option.description || uiText("按此模型支持的参数生成图像")} /></span></span>
-                        {model === current ? <span className="settings-model-selected">{uiText("已选")}</span> : null}
-                    </SelectItem>;
-                }) : <SelectItem value="__empty__" disabled>{emptyLabel}</SelectItem>}
+                {primary.map(renderOption)}
+                {backups.length ? <SelectGroup><SelectLabel>{uiText("备用入口")}</SelectLabel>{backups.map(renderOption)}</SelectGroup> : null}
+                {!options.length ? <SelectItem value="__empty__" disabled>{emptyLabel}</SelectItem> : null}
             </SelectContent>
         </Select>;
     }
@@ -136,7 +141,7 @@ export function ModelPicker({ config, value, onChange, capability, className, fu
             const profile = capability === "image" ? imageModelProfile(model, businessModels) : undefined;
             return { value: model, ...canvasModelPresentation(nameFor(model)), description: serverModel?.publicDescription,
                 details: profile ? canvasImageModelDetails(profile, referencePolicyForModel(model, profile), uiText) : [], usageModelId: serverModel?.id,
-                isFeatured: serverModel?.isFeatured === true, displayOrder: serverModel?.displayOrder };
+                isFeatured: serverModel?.isFeatured === true, displayOrder: serverModel?.displayOrder, backupImage: serverModel?.backupImage };
         });
         const label = binding?.enabled === false ? uiText("此板块已停用") : binding?.modelConfigId && !boundModel ? uiText("绑定模型不可用")
             : canvasOptions.find(option => option.value === current)?.name || (options.length ? placeholder : emptyLabel);

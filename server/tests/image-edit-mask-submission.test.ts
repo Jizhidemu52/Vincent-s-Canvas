@@ -1,8 +1,11 @@
+import { backupImageBaseUrl, backupImageModel, backupImageModels } from "../../shared/backup-image-models";
 import { recraftProviderId } from "../../shared/recraft-tools";
 import { describe, expect, test } from "bun:test";
 import ts from "typescript";
 import { openAiImageParameters } from "../src/openai-image-parameters";
-import { buildOpenTokenImageRequest } from "../src/opentoken-image";
+import { buildOpenTokenImageRequest, is88ApiImageGateway, is88ApiImageReceiptUncertain } from "../src/opentoken-image";
+import { imageTaskFailureDetail } from "../src/image-task-diagnostics";
+import { readProviderSubmissionDiagnostics } from "../src/provider-submission-transport";
 import { inlineProviderImageDataUrl } from "../src/provider-image-result";
 import { assertImageEditMaskSupport, prepareImageEditInput } from "../src/image-edit-input";
 import { imageAgentProviderPrompt } from "../src/image-agent-profile";
@@ -33,7 +36,7 @@ const demoCode = await declaration("../src/demo-server.ts", "runOpenTokenImageTa
 
 function harness(extra: Record<string, unknown> = {}) {
   const submissions: RequestInit[] = [];
-  const dependencies = { recraftProviderId, db: {}, recordSyncResult: async () => {},
+  const dependencies = { recraftProviderId, backupImageBaseUrl, backupImageModels, backupImageModel, demoBackupImageKey: "", db: {}, recordSyncResult: async () => {},
     config: { PROVIDER_ENCRYPTION_KEY: "unit-test" },
     decryptSecret: () => '{"apiKey":"unit-test"}',
     openAiImageParameters,
@@ -48,6 +51,10 @@ function harness(extra: Record<string, unknown> = {}) {
     fetchProviderSubmission: async (_url: string, init: RequestInit) => { submissions.push(init); return Response.json({ data: [{ b64_json: rgba.toString("base64") }] }); },
     fetchProviderResult: async (url: string) => ({ url }),
     createGenerationTiming: () => timing,
+    is88ApiImageGateway,
+    is88ApiImageReceiptUncertain,
+    imageTaskFailureDetail,
+    readProviderSubmissionDiagnostics,
     updateDemoTask: Object.assign,
     completeDemoImageTask: async (task: { status: string }) => { task.status = "success"; },
     finishDemoTaskFailure: (task: { status: string }, _error: unknown, patch: unknown) => Object.assign(task, patch),
@@ -77,6 +84,19 @@ async function expectMaskMultipart(body: RequestInit["body"]) {
 }
 
 describe("image edit mask wire contract", () => {
+  test("88API disconnect after sending leaves the original image task pending verification", async () => {
+    const transportError = Object.assign(new Error("socket hang up"), { phase: "http_started", code: "ECONNRESET" });
+    const { api } = harness({
+      openTokenBaseUrl: "https://api.88api.net/v1",
+      runOpenTokenImage: async () => { throw new Error("image submission transport failed", { cause: transportError }); },
+    });
+    const task = { id: "test-task", status: "processing", operationType: "inpaint" };
+    await api.runOpenTokenImageTaskForDemo(task, { id: "user" }, "gpt-image-2", "edit", {}, sources.slice(0, 1));
+    expect(task).toMatchObject({
+      status: "paused", errorCode: "IMAGE_SUBMISSION_UNCERTAIN",
+      lastFailure: { phase: "submission", code: "ECONNRESET" },
+    });
+  });
   test("resuming an async image cannot dispatch a new paid request after provider or workflow changes", async () => {
     for (const patch of [
       { protocol: "openai", upstream_task_id: "already-paid", upstream_submission_started_at: "started" },
