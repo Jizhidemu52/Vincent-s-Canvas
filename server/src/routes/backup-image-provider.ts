@@ -11,7 +11,7 @@ import type { AuthenticatedRequest } from "../types";
 
 const updateInput = z.object({
   apiKey: z.string().trim().min(1).max(10_000).optional(),
-  enabledModelIds: z.array(z.string()).max(4),
+  enabledModelIds: z.array(z.string()).max(backupImageModels.length),
 }).strict();
 
 async function backupSettings(db: Pick<Database, "query">) {

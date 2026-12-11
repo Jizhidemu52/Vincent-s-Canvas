@@ -64,7 +64,7 @@ test("administrator opens the platform below APIMart and enables one model", asy
     });
     await page.goto("/admin?tab=backup-images");
     const panel = page.getByRole("region", { name: "备用生图模型" });
-    await expect(panel.getByRole("switch")).toHaveCount(4);
+    await expect(panel.getByRole("switch")).toHaveCount(2);
     await expect(page.getByRole("link", { name: "APIMart 平台", exact: true })).toBeVisible();
     await expect(page.getByRole("link", { name: "备用平台", exact: true })).toBeVisible();
     await panel.getByRole("switch", { name: /2.6 Flare/ }).click();
@@ -73,5 +73,6 @@ test("administrator opens the platform below APIMart and enables one model", asy
     await page.reload();
     await expect(panel.getByRole("switch", { name: /2.6 Flare/ })).toBeChecked();
     await expect(panel.getByRole("switch", { name: /2.5 Flare/ })).not.toBeChecked();
+    await expect(panel.getByText(/Sunburst|Nano 3/)).toHaveCount(0);
     await page.screenshot({ path: info.outputPath("备用平台.png") });
 });
