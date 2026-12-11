@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tarfile
 
-from contract import IMAGE_TOOL_MIGRATIONS, TASK_REPAIR_MIGRATIONS, TRYOUT_MIGRATIONS, Rejected, assert_image, digest, digest_file, read_json, require, validate_manifest, verify_package, write_new_json
+from contract import REVIEWED_MIGRATIONS_FROM_056, Rejected, assert_image, digest, digest_file, read_json, require, validate_manifest, verify_package, write_new_json
 from creative_seed import MIGRATIONS as CREATIVE_MIGRATIONS, SEED_PATH, build_source_seed, verify_payload as verify_creative_payload
 
 
@@ -36,13 +36,13 @@ PACKAGE_FILES = [
     "ops/release/image-conversations-054-055-state.sql", "server/src/migrations/054_image_conversations.sql",
     "server/src/migrations/055_mai27_model_catalog.sql",
     "ops/release/task_repair_056_058.py",
-    *["server/src/migrations/" + name for name in (*TASK_REPAIR_MIGRATIONS, *TRYOUT_MIGRATIONS, *IMAGE_TOOL_MIGRATIONS)],
+    *["server/src/migrations/" + name for name in REVIEWED_MIGRATIONS_FROM_056],
 ]
 
 
 def fixed_migration_tail(manifest, first):
     allowed = ["048_usage_daily_facts.sql", "049_quick_image_configurations.sql", *CREATIVE_MIGRATIONS, "052_layer_studio.sql", "053_canvas_design_chat.sql",
-               "054_image_conversations.sql", "055_mai27_model_catalog.sql", *TASK_REPAIR_MIGRATIONS, *TRYOUT_MIGRATIONS, *IMAGE_TOOL_MIGRATIONS]
+               "054_image_conversations.sql", "055_mai27_model_catalog.sql", *REVIEWED_MIGRATIONS_FROM_056]
     expected = allowed[allowed.index(first):]
     actual = [row["name"] for row in manifest["migrations"] if row["name"] >= first[:3]]
     return bool(actual) and actual == expected[:len(actual)]
@@ -92,10 +92,10 @@ def verify_054_055_payload(root, manifest):
 
 def verify_repair_payload(root, manifest):
     rows = [row for row in manifest["migrations"] if row["name"] >= "056"]
-    require(tuple(row["name"] for row in rows) == TASK_REPAIR_MIGRATIONS + TRYOUT_MIGRATIONS + IMAGE_TOOL_MIGRATIONS, "FIXED_056_067_MIGRATIONS_REQUIRED")
+    require(tuple(row["name"] for row in rows) == REVIEWED_MIGRATIONS_FROM_056, "FIXED_056_068_MIGRATIONS_REQUIRED")
     for row in rows:
         sql = root / "server/src/migrations" / row["name"]
-        require(sql.is_file() and not sql.is_symlink() and digest_file(sql) == row["sha256"], "PACKAGED_056_067_SQL_MIGRATION_HASH_MISMATCH")
+        require(sql.is_file() and not sql.is_symlink() and digest_file(sql) == row["sha256"], "PACKAGED_056_068_SQL_MIGRATION_HASH_MISMATCH")
 
 
 def repository_commit(root):

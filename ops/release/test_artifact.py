@@ -35,7 +35,7 @@ class ArtifactContracts(unittest.TestCase):
         self.assertIn("ops/release/deploy.py", artifact.PACKAGE_FILES)
         self.assertIn("ops/baota/gate.py", artifact.PACKAGE_FILES)
         self.assertFalse(any(".env" in path or "output" in path or "recipe" in path for path in artifact.PACKAGE_FILES))
-        self.assertEqual([path for path in artifact.PACKAGE_FILES if path.startswith("server/src/migrations/")], ["server/src/migrations/048_usage_daily_facts.sql", "server/src/migrations/049_quick_image_configurations.sql", "server/src/migrations/050_quick_image_item_extract.sql", "server/src/migrations/051_new_creative_scenes.sql", "server/src/migrations/052_layer_studio.sql", "server/src/migrations/053_canvas_design_chat.sql", "server/src/migrations/054_image_conversations.sql", "server/src/migrations/055_mai27_model_catalog.sql", "server/src/migrations/056_task_repair.sql", "server/src/migrations/057_task_original_size_reissue.sql", "server/src/migrations/058_reference_download_recheck.sql", "server/src/migrations/059_canvas_tryout.sql", "server/src/migrations/060_material_presets.sql", "server/src/migrations/061_provider_upload_cache.sql", "server/src/migrations/062_product_cards.sql", "server/src/migrations/063_model_library.sql", "server/src/migrations/064_tryout_model_bindings.sql", "server/src/migrations/065_apimart_image_callback.sql", "server/src/migrations/066_image_generation_defaults.sql", "server/src/migrations/067_recraft_image_tools.sql"])
+        self.assertEqual([path for path in artifact.PACKAGE_FILES if path.startswith("server/src/migrations/")], ["server/src/migrations/048_usage_daily_facts.sql", "server/src/migrations/049_quick_image_configurations.sql", "server/src/migrations/050_quick_image_item_extract.sql", "server/src/migrations/051_new_creative_scenes.sql", "server/src/migrations/052_layer_studio.sql", "server/src/migrations/053_canvas_design_chat.sql", "server/src/migrations/054_image_conversations.sql", "server/src/migrations/055_mai27_model_catalog.sql", "server/src/migrations/056_task_repair.sql", "server/src/migrations/057_task_original_size_reissue.sql", "server/src/migrations/058_reference_download_recheck.sql", "server/src/migrations/059_canvas_tryout.sql", "server/src/migrations/060_material_presets.sql", "server/src/migrations/061_provider_upload_cache.sql", "server/src/migrations/062_product_cards.sql", "server/src/migrations/063_model_library.sql", "server/src/migrations/064_tryout_model_bindings.sql", "server/src/migrations/065_apimart_image_callback.sql", "server/src/migrations/066_image_generation_defaults.sql", "server/src/migrations/067_recraft_image_tools.sql", "server/src/migrations/068_history_image_annotations.sql"])
         self.assertNotIn(creative_seed.SOURCE_PATH, artifact.PACKAGE_FILES)
         self.assertNotIn(creative_seed.SEED_PATH, artifact.PACKAGE_FILES)  # generated, not copied from a mutable seed file
         for name in ["usage-048.py", "usage-048-state.sql", "usage-048-catalog.json"]:
@@ -86,19 +86,18 @@ class ArtifactContracts(unittest.TestCase):
         root = Path(__file__).resolve().parents[2]
         rows = [row for row in artifact.migrations(root) if row["name"] >= "056"]
         artifact.verify_repair_payload(root, {"migrations": rows})
-        for changed in [rows[:3], rows[:-1], rows[::-1], rows + [{"name": "065_future.sql"}]]:
-            with self.assertRaisesRegex(Rejected, "FIXED_056_067_MIGRATIONS_REQUIRED"):
+        for changed in [rows[:3], rows[:-1], rows[::-1], rows + [{"name": "069_future.sql"}]]:
+            with self.assertRaisesRegex(Rejected, "FIXED_056_068_MIGRATIONS_REQUIRED"):
                 artifact.verify_repair_payload(root, {"migrations": changed})
-        with self.assertRaisesRegex(Rejected, "056_067_SQL_MIGRATION_HASH_MISMATCH"):
+        with self.assertRaisesRegex(Rejected, "056_068_SQL_MIGRATION_HASH_MISMATCH"):
             artifact.verify_repair_payload(root, {"migrations": [*rows[:-1], dict(rows[-1], sha256="0" * 64)]})
 
-    def test_tail_support_is_exactly_reviewed_048_through_067_not_an_open_ended_relaxation(self):
+    def test_tail_support_rejects_migrations_after_068(self):
         names = ["048_usage_daily_facts.sql", "049_quick_image_configurations.sql", *creative_seed.MIGRATIONS, "052_layer_studio.sql", "053_canvas_design_chat.sql", "054_image_conversations.sql", "055_mai27_model_catalog.sql"]
-        names.extend(artifact.TASK_REPAIR_MIGRATIONS)
-        names.extend(artifact.TRYOUT_MIGRATIONS)
-        names.extend(artifact.IMAGE_TOOL_MIGRATIONS)
+        names.extend(artifact.REVIEWED_MIGRATIONS_FROM_056)
+        self.assertEqual(names[-1], "068_history_image_annotations.sql")
         self.assertTrue(artifact.fixed_migration_tail({"migrations": [{"name": name} for name in names]}, names[0]))
-        for changed in [names + ["056_future.sql"], [names[0], *names[2:]], names[:-1] + ["055_other.sql"], names + [names[-1]]]:
+        for changed in [names + ["069_future.sql"], [names[0], *names[2:]], names[:-1] + ["055_other.sql"], names + [names[-1]]]:
             with self.subTest(changed=changed):
                 self.assertFalse(artifact.fixed_migration_tail({"migrations": [{"name": name} for name in changed]}, names[0]))
 
@@ -149,7 +148,7 @@ class ArtifactContracts(unittest.TestCase):
                     artifact.verify_054_055_payload(root, {"migrations": rows})
                 path.write_bytes(row["name"].encode())
 
-    def test_creative_payload_accepts_only_reviewed_extension_through_055(self):
+    def test_creative_payload_accepts_only_reviewed_extensions(self):
         root = Path(__file__).resolve().parents[2]
         value = {"migrations": artifact.migrations(root)}
         with patch.object(creative_seed, "read_json", return_value={}), patch.object(creative_seed, "validate_seed", return_value={}):

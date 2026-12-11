@@ -20,6 +20,7 @@ TRYOUT_MIGRATIONS = ("059_canvas_tryout.sql", "060_material_presets.sql", "061_p
 
 
 IMAGE_TOOL_MIGRATIONS = ("066_image_generation_defaults.sql", "067_recraft_image_tools.sql")
+REVIEWED_MIGRATIONS_FROM_056 = (*TASK_REPAIR_MIGRATIONS, *TRYOUT_MIGRATIONS, *IMAGE_TOOL_MIGRATIONS, "068_history_image_annotations.sql")
 
 
 class Rejected(ValueError):
