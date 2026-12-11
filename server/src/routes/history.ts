@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 
 import { writeAudit } from "../audit";
+import { readHistoryImageAnnotations } from "../admin-history-image-labels";
 import type { Database } from "../db";
 import { makeCursorPage, parseCursorPage } from "../cursor-pagination";
 import { requireRole } from "../rbac";
@@ -175,7 +176,9 @@ export function createAdminHistoryRouter(db: Database) {
       const scope = actor.role === "department_admin" ? (values.push(actor.departmentId), "AND h.department_id=$2") : "";
       const result = await db.query(`SELECT ${select} ${joins} WHERE h.id=$1 ${scope}`, values);
       if (!result.rows[0]) { response.status(404).json({ error: "NOT_FOUND", message: "历史不存在或无权访问" }); return; }
-      response.json({ history: result.rows[0] });
+      const history = result.rows[0];
+      const imageAnnotations = await readHistoryImageAnnotations(db, history);
+      response.json({ history: { ...history, imageAnnotations } });
     } catch (error) { next(error); }
   });
   return router;

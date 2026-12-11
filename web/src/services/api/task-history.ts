@@ -1,3 +1,5 @@
+import type { HistoryImageAnnotations } from "../../../../shared/history-image-annotations";
+
 export type ServerTask = {
     id: string;
     requestId: string;
@@ -44,6 +46,7 @@ export type ServerBatch = {
     updatedAt: string;
 };
 export type ServerHistory = {
+    imageAnnotations?: HistoryImageAnnotations | null;
     id: string;
     taskId: string;
     userId: string;

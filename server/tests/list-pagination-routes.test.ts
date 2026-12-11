@@ -99,3 +99,14 @@ test.each(["tasks", "tasks/batches", "history", "admin/tasks", "admin/tasks/batc
     for (const query of ["limit=201", "limit=0", "cursor=malformed"]) expect((await fetch(`${origin}/api/${endpoint}?${query}`)).status).toBe(400);
   });
 });
+
+test("image annotations do not enter a designer's personal history response", async () => {
+  await fixture("designer", async (origin, calls) => {
+    const own = await fetch(`${origin}/api/history/${ids[0]}`);
+    expect(own.status).toBe(200);
+    expect((await own.json()).history).not.toHaveProperty("imageAnnotations");
+    const denied = await fetch(`${origin}/api/admin/history/${ids[0]}`);
+    expect(denied.status).toBe(403);
+    expect(calls.some(call => call.sql.includes("history_image_annotations"))).toBe(false);
+  });
+});

@@ -1,3 +1,4 @@
+import type { HistoryImageAnnotations } from "../../../../../shared/history-image-annotations";
 import { displayNotice, useDisplayUiValue, useDisplayConfig  } from "@/hooks/use-display-text";
 import { staticUiText } from "@/lib/static-ui-copy";
 import { useUiLocale } from "@/lib/i18n";
@@ -360,10 +361,46 @@ function RecordDetails({ kind, id, onClose }: { kind: "task" | "history"; id: st
     return <Drawer open onClose={onClose} title={kind === "task" ? staticUiText("任务详情") : staticUiText("生成历史详情")} size="large">
         {query.isPending ? <p role="status">{staticUiText("正在读取完整详情…")}</p> : query.error ? <Alert type="error" title={staticUiText("详情加载失败")} description={displayUi(query.error.message)} action={<Button onClick={() => void query.refetch()}>{staticUiText("重试详情")}</Button>} /> : <>
             <p className="mb-3 break-all text-xs text-[var(--muted-foreground)]">{id}</p>
+            {query.data && "imageAnnotations" in query.data && query.data.imageAnnotations ? <HistoryImageLabels labels={query.data.imageAnnotations} /> : null}
             <h3>{staticUiText("提示词")}</h3><p className="mb-4 whitespace-pre-wrap break-words">{displayUi(query.data?.prompt || staticUiText("（无）"))}</p>
             <h3 className="mb-2">{staticUiText("参数")}</h3><div className="mb-4"><AdminDetails value={query.data?.parameters ?? {}} /></div>
             <h3 className="mb-2">{staticUiText("原图")}</h3><RecordMedia urls={query.data?.sourceUrls ?? []} label={staticUiText("原图")} />
             <h3 className="mb-2 mt-4">{staticUiText("结果")}</h3><RecordMedia urls={query.data?.resultUrls ?? []} label={staticUiText("结果")} />
         </>}
     </Drawer>;
+}
+
+function HistoryImageLabels({ labels }: { labels: HistoryImageAnnotations }) {
+    const displayUi = useDisplayUiValue();
+    return (
+        <section className="mb-4 space-y-3 rounded-lg border border-[var(--border)] p-3" aria-label={staticUiText("出图标签")}>
+            <h3 className="font-medium">{staticUiText("出图标签")}</h3>
+            {labels.images.map(image => (
+                <div key={image.position} className="space-y-1 text-sm">
+                    <p>
+                        <span className="mr-2 font-medium">{staticUiText("结果图 {p0}", { p0: String(image.position) })}</span>
+                        {image.description ? displayUi(image.description) : labels.request.category
+                            ? staticUiText("指令中的款式：{p0}", { p0: displayUi(labels.request.category) })
+                            : <span className="text-[var(--muted-foreground)]">{staticUiText("图片内容待识别")}</span>}
+                        {image.description ? <Tag className="ml-2">{image.reviewed ? staticUiText("已复核") : staticUiText("识别参考")}</Tag> : null}
+                    </p>
+                    {image.differences.length > 0 ? <ul className="space-y-1" aria-label={staticUiText("前后图识别对照")}>
+                        {image.differences.map(change => <li key={change.part} className="break-words">
+                            {displayUi(change.part)}　{displayUi(change.before)} → {displayUi(change.after)}
+                        </li>)}
+                    </ul> : null}
+                </div>
+            ))}
+            {labels.request.changes.length > 0 ? <div className="space-y-1 text-sm">
+                <h4 className="text-xs text-[var(--muted-foreground)]">{staticUiText("修改要求 · 来自当时的提示词")}</h4>
+                <ul className="space-y-1">
+                    {labels.request.changes.map(change => <li key={change.text} className="break-words">
+                        {change.before && change.after
+                            ? <>{change.part ? displayUi(change.part) + "　" : ""}{displayUi(change.before)} → {displayUi(change.after)}</>
+                            : displayUi(change.text)}
+                    </li>)}
+                </ul>
+            </div> : null}
+        </section>
+    );
 }
